@@ -1,0 +1,1217 @@
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::model::{DiscoveredSession, Message, Session, Settings, ToolRef};
+use crate::store;
+use crate::{AppState, PendingPermission, Runner, Runners};
+
+// ---------------------------------------------------------------------------
+//  Yollar
+// ---------------------------------------------------------------------------
+pub fn encode_cwd(cwd: &str) -> String {
+    cwd.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+pub fn projects_dir(settings: &Settings) -> PathBuf {
+    if !settings.projects_dir.trim().is_empty() {
+        return store::expand(&settings.projects_dir);
+    }
+    if let Ok(custom) = std::env::var("DOT_CLAUDE_PROJECTS_DIR") {
+        if !custom.trim().is_empty() {
+            return PathBuf::from(custom);
+        }
+    }
+    store::home().join(".claude").join("projects")
+}
+
+pub fn find_bin(settings: &Settings) -> String {
+    let explicit = settings.claude_bin.trim();
+    if !explicit.is_empty() {
+        let p = store::expand(explicit);
+        if p.exists() {
+            return p.to_string_lossy().to_string();
+        }
+    }
+    if let Ok(env_bin) = std::env::var("CLAUDE_BIN") {
+        let p = store::expand(&env_bin);
+        if p.exists() {
+            return p.to_string_lossy().to_string();
+        }
+    }
+    let candidates = [
+        store::home().join(".local/bin/claude"),
+        store::home().join(".claude/local/claude"),
+        PathBuf::from("/usr/local/bin/claude"),
+        PathBuf::from("/usr/bin/claude"),
+    ];
+    for c in candidates {
+        if c.exists() {
+            return c.to_string_lossy().to_string();
+        }
+    }
+    which("claude").unwrap_or_else(|| "claude".to_string())
+}
+
+fn which(name: &str) -> Option<String> {
+    let path = std::env::var("PATH").ok()?;
+    for dir in path.split(':') {
+        let candidate = Path::new(dir).join(name);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+pub fn transcript_for(session_id: &str, cwd: &str, settings: &Settings) -> Option<PathBuf> {
+    let root = projects_dir(settings);
+    if !root.is_dir() {
+        return None;
+    }
+    if !cwd.trim().is_empty() {
+        let direct = root
+            .join(encode_cwd(cwd))
+            .join(format!("{session_id}.jsonl"));
+        if direct.is_file() {
+            return Some(direct);
+        }
+    }
+    if let Ok(entries) = fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            if !entry.path().is_dir() {
+                continue;
+            }
+            let candidate = entry.path().join(format!("{session_id}.jsonl"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+//  Transkript ayrıştırma
+// ---------------------------------------------------------------------------
+fn ts_from(raw: &str) -> f64 {
+    chrono::DateTime::parse_from_rfc3339(raw)
+        .map(|d| d.timestamp_millis() as f64 / 1000.0)
+        .unwrap_or(0.0)
+}
+
+fn content_text(content: Option<&Value>) -> String {
+    match content {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|b| {
+                if b.get("type").and_then(|v| v.as_str()) == Some("text") {
+                    b.get("text").and_then(|v| v.as_str()).map(str::to_string)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// `<tag>içerik</tag>` bloğunun içeriğini döndürür.
+fn tag_inner(text: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = text.find(&open)? + open.len();
+    let end = text[start..].find(&close)? + start;
+    Some(text[start..end].to_string())
+}
+
+/// Claude Code'un sarmaladığı eğik çizgi komutunu okunur hâle getirir.
+/// `<command-name>/model</command-name>…<command-args>x</command-args>` → `/model x`
+fn command_text(text: &str) -> Option<String> {
+    let name = tag_inner(text, "command-name")?;
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let args = tag_inner(text, "command-args").unwrap_or_default();
+    let args = args.trim();
+    if args.is_empty() {
+        Some(name.to_string())
+    } else {
+        Some(format!("{name} {args}"))
+    }
+}
+
+/// `<local-command-stdout>…</local-command-stdout>` sarmalını açar.
+fn command_output(text: &str) -> String {
+    tag_inner(text, "local-command-stdout")
+        .or_else(|| tag_inner(text, "local-command-stderr"))
+        .unwrap_or_else(|| text.to_string())
+        .trim()
+        .to_string()
+}
+
+/// Akıştaki `assistant` olayından gösterilecek metni çıkarır.
+/// Eğik çizgi komutlarında metin `local_command_source` içinde gelir; onu da
+/// kullanır. Sarmalayıcı etiketler temizlenir.
+pub fn assistant_text(value: &Value) -> String {
+    let msg = value.get("message");
+    let mut texts: Vec<String> = Vec::new();
+    if let Some(blocks) = msg.and_then(|m| m.get("content")).and_then(|v| v.as_array()) {
+        for block in blocks {
+            if block.get("type").and_then(|v| v.as_str()) == Some("text") {
+                if let Some(text) = block.get("text").and_then(|v| v.as_str()) {
+                    if !text.trim().is_empty() {
+                        texts.push(text.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let joined = command_output(&texts.join("\n\n"));
+    if !joined.trim().is_empty() {
+        return joined;
+    }
+
+    // `/model` gibi komutlarda içerik boş, çıktı local_command_source'ta olur.
+    for source in [
+        value.get("local_command_source").and_then(|v| v.as_str()),
+        msg.and_then(|m| m.get("local_command_source"))
+            .and_then(|v| v.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let cleaned = command_output(source);
+        if !cleaned.trim().is_empty() {
+            return cleaned;
+        }
+    }
+
+    String::new()
+}
+
+pub fn tool_detail(input: Option<&Value>) -> String {
+    let Some(obj) = input.and_then(|v| v.as_object()) else {
+        return String::new();
+    };
+    for key in [
+        "command",
+        "file_path",
+        "path",
+        "pattern",
+        "query",
+        "url",
+        "prompt",
+        "description",
+    ] {
+        if let Some(Value::String(s)) = obj.get(key) {
+            let compact = s.split_whitespace().collect::<Vec<_>>().join(" ");
+            if compact.is_empty() {
+                continue;
+            }
+            return if compact.chars().count() > 90 {
+                format!("{}…", compact.chars().take(90).collect::<String>())
+            } else {
+                compact
+            };
+        }
+    }
+    String::new()
+}
+
+pub fn parse_transcript(path: &Path, limit: Option<usize>) -> Vec<Message> {
+    let Ok(file) = fs::File::open(path) else {
+        return Vec::new();
+    };
+    let reader = BufReader::new(file);
+    let mut out: Vec<Message> = Vec::new();
+
+    for line in reader.lines() {
+        let Ok(line) = line else { break };
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if value.get("isSidechain").and_then(|v| v.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        if value.get("isMeta").and_then(|v| v.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        let ts = value
+            .get("timestamp")
+            .and_then(|v| v.as_str())
+            .map(ts_from)
+            .unwrap_or(0.0);
+
+        match value.get("type").and_then(|v| v.as_str()).unwrap_or("") {
+            "summary" => {
+                if let Some(summary) = value.get("summary").and_then(|v| v.as_str()) {
+                    if !summary.trim().is_empty() {
+                        out.push(Message {
+                            role: "system".into(),
+                            text: summary.trim().to_string(),
+                            ts,
+                            tools: Vec::new(),
+                            model: String::new(),
+                        });
+                    }
+                }
+            }
+            "user" => {
+                let raw = content_text(value.get("message").and_then(|m| m.get("content")));
+                // Eğik çizgi komutları transkriptte XML olarak saklanır; sadeleştir.
+                let text = command_text(&raw).unwrap_or_else(|| raw.clone());
+                let text = text.trim();
+                if !text.is_empty() {
+                    out.push(Message {
+                        role: "user".into(),
+                        text: text.to_string(),
+                        ts,
+                        tools: Vec::new(),
+                        model: String::new(),
+                    });
+                }
+            }
+            "system" => {
+                // Komut çıktıları (`/model`, `/cost`, …) system/local_command olarak yazılır.
+                if value.get("subtype").and_then(|v| v.as_str()) == Some("local_command") {
+                    let raw = value
+                        .get("content")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default();
+                    let text = command_output(raw);
+                    if !text.is_empty() {
+                        out.push(Message {
+                            role: "assistant".into(),
+                            text,
+                            ts,
+                            tools: Vec::new(),
+                            model: String::new(),
+                        });
+                    }
+                }
+            }
+            "assistant" => {
+                let msg = value.get("message").cloned().unwrap_or(Value::Null);
+                let mut texts: Vec<String> = Vec::new();
+                let mut tools: Vec<ToolRef> = Vec::new();
+                if let Some(blocks) = msg.get("content").and_then(|v| v.as_array()) {
+                    for block in blocks {
+                        match block.get("type").and_then(|v| v.as_str()) {
+                            Some("text") => {
+                                if let Some(text) = block.get("text").and_then(|v| v.as_str()) {
+                                    if !text.trim().is_empty() {
+                                        texts.push(text.trim().to_string());
+                                    }
+                                }
+                            }
+                            Some("tool_use") => tools.push(ToolRef {
+                                name: block
+                                    .get("name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("araç")
+                                    .to_string(),
+                                detail: tool_detail(block.get("input")),
+                            }),
+                            _ => {}
+                        }
+                    }
+                }
+                let text = texts.join("\n\n");
+                if !text.is_empty() || !tools.is_empty() {
+                    out.push(Message {
+                        role: "assistant".into(),
+                        text,
+                        ts,
+                        tools,
+                        model: msg
+                            .get("model")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(limit) = limit {
+        if out.len() > limit {
+            out = out.split_off(out.len() - limit);
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+//  Oturum keşfi
+// ---------------------------------------------------------------------------
+pub fn discover(settings: &Settings) -> Vec<DiscoveredSession> {
+    let root = projects_dir(settings);
+    let mut found: Vec<DiscoveredSession> = Vec::new();
+    let Ok(projects) = fs::read_dir(&root) else {
+        return found;
+    };
+
+    for project in projects.flatten() {
+        if !project.path().is_dir() {
+            continue;
+        }
+        let Ok(files) = fs::read_dir(project.path()) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let mut cwd = String::new();
+            let mut title = String::new();
+            let mut model = String::new();
+            let mut last_ts = 0.0f64;
+            let mut outputs = 0u32;
+
+            if let Ok(fh) = fs::File::open(&path) {
+                for line in BufReader::new(fh).lines().flatten() {
+                    let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+                        continue;
+                    };
+                    if cwd.is_empty() {
+                        if let Some(c) = value.get("cwd").and_then(|v| v.as_str()) {
+                            cwd = c.to_string();
+                        }
+                    }
+                    match value.get("type").and_then(|v| v.as_str()).unwrap_or("") {
+                        "assistant" => {
+                            outputs += 1;
+                            if model.is_empty() {
+                                if let Some(m) = value
+                                    .get("message")
+                                    .and_then(|m| m.get("model"))
+                                    .and_then(|v| v.as_str())
+                                {
+                                    model = m.to_string();
+                                }
+                            }
+                            if let Some(t) = value.get("timestamp").and_then(|v| v.as_str()) {
+                                last_ts = last_ts.max(ts_from(t));
+                            }
+                        }
+                        "user" if title.is_empty() => {
+                            if value.get("isMeta").and_then(|v| v.as_bool()).unwrap_or(false) {
+                                continue;
+                            }
+                            let text = content_text(value.get("message").and_then(|m| m.get("content")));
+                            let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                            if !compact.is_empty() {
+                                title = compact.chars().take(70).collect();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            if cwd.is_empty() {
+                let encoded = project.file_name().to_string_lossy().to_string();
+                cwd = format!("/{}", encoded.trim_start_matches('-').replace('-', "/"));
+            }
+            if last_ts == 0.0 {
+                last_ts = file
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs_f64())
+                    .unwrap_or(0.0);
+            }
+
+            found.push(DiscoveredSession {
+                id: id.to_string(),
+                cwd,
+                title: if title.is_empty() { "(boş oturum)".into() } else { title },
+                model,
+                last_activity: last_ts,
+                outputs,
+                path: path.to_string_lossy().to_string(),
+            });
+        }
+    }
+
+    found.sort_by(|a, b| b.last_activity.partial_cmp(&a.last_activity).unwrap_or(std::cmp::Ordering::Equal));
+    found
+}
+
+// ---------------------------------------------------------------------------
+//  Akışlı çalıştırma
+// ---------------------------------------------------------------------------
+#[derive(Default)]
+struct UsageTotals {
+    input: u64,
+    output: u64,
+    cache_creation: u64,
+    cache_read: u64,
+}
+
+fn add_usage(totals: &mut UsageTotals, usage: &Value) {
+    let get = |key: &str| usage.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+    totals.input += get("input_tokens");
+    totals.output += get("output_tokens");
+    totals.cache_creation += get("cache_creation_input_tokens");
+    totals.cache_read += get("cache_read_input_tokens");
+}
+
+fn emit(app: &AppHandle, payload: Value) {
+    let _ = app.emit("runner://event", payload);
+}
+
+pub fn spawn(
+    app: AppHandle,
+    runners: Runners,
+    session: Session,
+    prompt: String,
+    settings: Settings,
+) -> Result<(), String> {
+    let bin = find_bin(&settings);
+    let cwd = if store::is_dir(&session.cwd) {
+        session.cwd.clone()
+    } else {
+        store::home().to_string_lossy().to_string()
+    };
+
+    let resume = transcript_for(&session.id, &session.cwd, &settings).is_some();
+
+    let mut cmd = Command::new(&bin);
+    // Mesaj stdin'den akış olarak verilir; böylece süreç açık kalır ve
+    // araç izinleri (`can_use_tool`) ekrandaki seçeneklerle yanıtlanabilir.
+    cmd.arg("-p")
+        .arg("--input-format")
+        .arg("stream-json")
+        .arg("--output-format")
+        .arg("stream-json")
+        .arg("--verbose")
+        .arg("--include-partial-messages")
+        .arg("--permission-prompts")
+        .arg("host");
+
+    if resume {
+        cmd.arg("--resume").arg(&session.id);
+    } else {
+        cmd.arg("--session-id").arg(&session.id);
+    }
+
+    let model = if settings.ignore_session_model {
+        // Sağlayıcı değişince eski kartların model adı geçersiz olabilir;
+        // bu durumda ANTHROPIC_MODEL (veya CLI varsayılanı) kullanılır.
+        String::new()
+    } else if !session.model.trim().is_empty() {
+        session.model.trim().to_string()
+    } else {
+        settings.default_model.trim().to_string()
+    };
+    if !model.is_empty() {
+        cmd.arg("--model").arg(model);
+    }
+
+    let mode = if !session.permission_mode.trim().is_empty() {
+        session.permission_mode.trim().to_string()
+    } else {
+        settings.default_permission_mode.trim().to_string()
+    };
+    if !mode.is_empty() {
+        cmd.arg("--permission-mode").arg(mode);
+    }
+
+    cmd.current_dir(&cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    apply_env(&mut cmd, &settings.env_extra);
+
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            let message = format!("Claude başlatılamadı ({bin}): {err}");
+            emit(&app, json!({"sessionId": session.id, "kind": "error", "text": message}));
+            emit(&app, json!({"sessionId": session.id, "kind": "exit", "code": -1}));
+            return Err(message);
+        }
+    };
+
+    let stdout = child.stdout.take().ok_or_else(|| "stdout alınamadı".to_string())?;
+    let stderr = child.stderr.take().ok_or_else(|| "stderr alınamadı".to_string())?;
+    let mut stdin = child.stdin.take().ok_or_else(|| "stdin alınamadı".to_string())?;
+
+    let initial = json!({
+        "type": "user",
+        "message": {
+            "role": "user",
+            "content": [{"type": "text", "text": prompt}]
+        }
+    });
+    if let Err(err) = writeln!(stdin, "{initial}").and_then(|_| stdin.flush()) {
+        let _ = child.kill();
+        let message = format!("Mesaj Claude'a iletilemedi: {err}");
+        emit(&app, json!({"sessionId": session.id, "kind": "error", "text": message}));
+        emit(&app, json!({"sessionId": session.id, "kind": "exit", "code": -1}));
+        return Err(message);
+    }
+
+    let runner = Arc::new(Mutex::new(Runner {
+        child,
+        stdin: Some(stdin),
+        pending: HashMap::new(),
+    }));
+
+    runners
+        .lock()
+        .map_err(|_| "kilit hatası".to_string())?
+        .insert(session.id.clone(), runner.clone());
+
+    emit(
+        &app,
+        json!({"sessionId": session.id, "kind": "started", "resume": resume, "cwd": cwd}),
+    );
+
+    // --- stderr ---------------------------------------------------------
+    {
+        let app = app.clone();
+        let sid = session.id.clone();
+        thread::spawn(move || {
+            let reader = BufReader::new(stderr);
+            for line in reader.lines().map_while(Result::ok) {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let text: String = trimmed.chars().take(500).collect();
+                emit(&app, json!({"sessionId": sid, "kind": "stderr", "text": text}));
+            }
+        });
+    }
+
+    // --- stdout ---------------------------------------------------------
+    {
+        let app = app.clone();
+        let sid = session.id.clone();
+        let runner = runner.clone();
+        thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            let mut buffer = String::new();
+            let mut totals = UsageTotals::default();
+            let mut cost = 0.0f64;
+
+            for line in reader.lines().map_while(Result::ok) {
+                let line = line.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                let Ok(value) = serde_json::from_str::<Value>(line) else {
+                    continue;
+                };
+                handle_stream_value(&app, &sid, &runner, &value, &mut buffer, &mut totals, &mut cost);
+                if value.get("type").and_then(|v| v.as_str()) == Some("result") {
+                    // Tur tamamlandı; stdin kapanınca CLI temiz biçimde çıkar.
+                    close_stdin(&runner);
+                }
+            }
+
+            let code = {
+                let mut guard = runner.lock().unwrap();
+                match guard.child.wait() {
+                    Ok(status) => status.code().unwrap_or(-1),
+                    Err(_) => -1,
+                }
+            };
+            drop(runner);
+            emit(&app, json!({"sessionId": sid, "kind": "exit", "code": code}));
+            if let Some(state) = app.try_state::<AppState>() {
+                if let Ok(mut map) = state.runners.lock() {
+                    map.remove(&sid);
+                }
+            }
+        });
+    }
+
+    Ok(())
+}
+
+fn handle_stream_value(
+    app: &AppHandle,
+    sid: &str,
+    runner: &Arc<Mutex<Runner>>,
+    value: &Value,
+    buffer: &mut String,
+    totals: &mut UsageTotals,
+    cost: &mut f64,
+) {
+    let kind = value.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    match kind {
+        "control_request" => handle_control_request(app, sid, runner, value),
+        "system" => {
+            // Eğik çizgi komutunun çıktısı (ör. `/model`) doğrudan gösterilir.
+            if value.get("subtype").and_then(|v| v.as_str()) == Some("local_command") {
+                let raw = value
+                    .get("content")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                let text = command_output(raw);
+                if !text.is_empty() {
+                    *buffer = text.clone();
+                    emit(
+                        app,
+                        json!({"sessionId": sid, "kind": "assistant", "text": text}),
+                    );
+                }
+                return;
+            }
+            if value.get("subtype").and_then(|v| v.as_str()) == Some("init") {
+                emit(
+                    app,
+                    json!({
+                        "sessionId": sid,
+                        "kind": "init",
+                        "model": value.get("model").cloned().unwrap_or(Value::Null),
+                        "permissionMode": value.get("permissionMode").cloned().unwrap_or(Value::Null),
+                    }),
+                );
+            }
+        }
+        "stream_event" => {
+            let event = value.get("event").cloned().unwrap_or(Value::Null);
+            if event.get("type").and_then(|v| v.as_str()) == Some("content_block_delta") {
+                let delta = event.get("delta").cloned().unwrap_or(Value::Null);
+                if delta.get("type").and_then(|v| v.as_str()) == Some("text_delta") {
+                    if let Some(text) = delta.get("text").and_then(|v| v.as_str()) {
+                        buffer.push_str(text);
+                        emit(app, json!({"sessionId": sid, "kind": "delta", "text": buffer}));
+                    }
+                }
+            }
+        }
+        "assistant" => {
+            let msg = value.get("message").cloned().unwrap_or(Value::Null);
+            let mut texts: Vec<String> = Vec::new();
+            let mut tools: Vec<Value> = Vec::new();
+            if let Some(blocks) = msg.get("content").and_then(|v| v.as_array()) {
+                for block in blocks {
+                    match block.get("type").and_then(|v| v.as_str()) {
+                        Some("text") => {
+                            if let Some(text) = block.get("text").and_then(|v| v.as_str()) {
+                                if !text.trim().is_empty() {
+                                    texts.push(text.to_string());
+                                }
+                            }
+                        }
+                        Some("tool_use") => {
+                            let name = block
+                                .get("name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("araç")
+                                .to_string();
+                            let detail = tool_detail(block.get("input"));
+                            tools.push(json!({"name": name, "detail": detail}));
+                            emit(
+                                app,
+                                json!({"sessionId": sid, "kind": "tool", "name": name, "detail": detail}),
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let text = {
+                let resolved = assistant_text(value);
+                if resolved.trim().is_empty() {
+                    command_output(&texts.join("\n\n"))
+                } else {
+                    resolved
+                }
+            };
+            if !text.trim().is_empty() && text.trim() != buffer.trim() {
+                *buffer = text.clone();
+                emit(app, json!({"sessionId": sid, "kind": "delta", "text": buffer}));
+            }
+            if !text.trim().is_empty() || !tools.is_empty() {
+                emit(
+                    app,
+                    json!({
+                        "sessionId": sid,
+                        "kind": "assistant",
+                        "text": text,
+                        "tools": tools,
+                        "model": msg.get("model").cloned().unwrap_or(Value::Null),
+                    }),
+                );
+            }
+            buffer.clear();
+        }
+        "result" => {
+            if let Some(usage) = value.get("usage") {
+                add_usage(totals, usage);
+            }
+            if let Some(c) = value.get("total_cost_usd").and_then(|v| v.as_f64()) {
+                *cost += c;
+            }
+            let is_error = value.get("is_error").and_then(|v| v.as_bool()).unwrap_or(false);
+            let text = value.get("result").and_then(|v| v.as_str()).unwrap_or("");
+            emit(
+                app,
+                json!({
+                    "sessionId": sid,
+                    "kind": "result",
+                    "isError": is_error,
+                    "text": text,
+                    "usage": {
+                        "input": totals.input,
+                        "output": totals.output,
+                        "cacheCreation": totals.cache_creation,
+                        "cacheRead": totals.cache_read,
+                    },
+                    "cost": *cost,
+                    "durationMs": value.get("duration_ms").cloned().unwrap_or(Value::Null),
+                }),
+            );
+        }
+        _ => {}
+    }
+}
+
+/// CLI'nin gönderdiği kontrol isteklerini işler. Araç izni istendiğinde
+/// arayüze `permission_request` olayı yayınlanır ve süreç yanıt bekler.
+fn handle_control_request(
+    app: &AppHandle,
+    sid: &str,
+    runner: &Arc<Mutex<Runner>>,
+    value: &Value,
+) {
+    let request_id = value
+        .get("request_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if request_id.is_empty() {
+        return;
+    }
+    let request = value.get("request").cloned().unwrap_or(Value::Null);
+    let subtype = request.get("subtype").and_then(|v| v.as_str()).unwrap_or("");
+
+    if subtype == "can_use_tool" {
+        let tool = request
+            .get("tool_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("araç")
+            .to_string();
+        let input = request.get("input").cloned().unwrap_or(Value::Null);
+        let detail = tool_detail(Some(&input));
+        let suggestions = request
+            .get("permission_suggestions")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        if let Ok(mut guard) = runner.lock() {
+            guard.pending.insert(
+                request_id.clone(),
+                PendingPermission {
+                    input: input.clone(),
+                    suggestions: suggestions.clone(),
+                },
+            );
+        }
+
+        emit(
+            app,
+            json!({
+                "sessionId": sid,
+                "kind": "permission_request",
+                "requestId": request_id,
+                "tool": tool,
+                "detail": detail,
+                "input": input,
+                "suggestions": suggestions,
+                "blockedPath": request.get("blocked_path").cloned().unwrap_or(Value::Null),
+            }),
+        );
+    } else {
+        // Tanımadığımız isteklerde CLI'nin sonsuza kadar beklemesini engelle.
+        let _ = write_stdin(
+            runner,
+            &json!({
+                "type": "control_response",
+                "response": {
+                    "subtype": "error",
+                    "request_id": request_id,
+                    "error": format!("desteklenmeyen kontrol isteği: {subtype}")
+                }
+            }),
+        );
+    }
+}
+
+/// Onay ekranındaki kararı CLI'ye iletir.
+/// `decision`: `allow` (bir kez), `always` (önerilen izinlerle birlikte) veya `deny`.
+pub fn respond_permission(
+    runners: &Runners,
+    session_id: &str,
+    request_id: &str,
+    decision: &str,
+    message: Option<String>,
+) -> Result<(), String> {
+    let handle = runners
+        .lock()
+        .map_err(|_| "kilit hatası".to_string())?
+        .get(session_id)
+        .cloned()
+        .ok_or_else(|| "Oturum çalışmıyor".to_string())?;
+
+    let (input, suggestions) = {
+        let mut guard = handle.lock().map_err(|_| "kilit hatası".to_string())?;
+        guard
+            .pending
+            .remove(request_id)
+            .map(|pending| (pending.input, pending.suggestions))
+            .ok_or_else(|| "Onay isteği bulunamadı (süre dolmuş olabilir)".to_string())?
+    };
+
+    let response = match decision {
+        "allow" => json!({"behavior": "allow", "updatedInput": input}),
+        "always" => json!({
+            "behavior": "allow",
+            "updatedInput": input,
+            "updatedPermissions": suggestions,
+        }),
+        _ => json!({
+            "behavior": "deny",
+            "message": message.unwrap_or_else(|| "Kullanıcı izin vermedi".to_string()),
+        }),
+    };
+
+    write_stdin(
+        &handle,
+        &json!({
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": request_id,
+                "response": response,
+            }
+        }),
+    )
+}
+
+fn write_stdin(runner: &Arc<Mutex<Runner>>, value: &Value) -> Result<(), String> {
+    let mut guard = runner.lock().map_err(|_| "kilit hatası".to_string())?;
+    let stdin = guard
+        .stdin
+        .as_mut()
+        .ok_or_else(|| "Oturum girdisi kapalı".to_string())?;
+    writeln!(stdin, "{value}")
+        .and_then(|_| stdin.flush())
+        .map_err(|err| format!("Yanıt Claude'a iletilemedi: {err}"))
+}
+
+fn close_stdin(runner: &Arc<Mutex<Runner>>) {
+    if let Ok(mut guard) = runner.lock() {
+        guard.stdin.take();
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  Yardımcı komutlar
+// ---------------------------------------------------------------------------
+pub fn version(bin: &str) -> String {
+    match Command::new(bin).arg("--version").output() {
+        Ok(out) => {
+            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if text.is_empty() {
+                String::from_utf8_lossy(&out.stderr).trim().to_string()
+            } else {
+                text
+            }
+        }
+        Err(err) => format!("çalıştırılamadı: {err}"),
+    }
+}
+
+pub fn open_terminal(
+    cwd: &str,
+    session_id: &str,
+    bin: &str,
+    env_extra: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let dir = if store::is_dir(cwd) {
+        cwd.to_string()
+    } else {
+        store::home().to_string_lossy().to_string()
+    };
+    let script = format!(
+        "cd {} && {} --resume {}",
+        shell_quote(&dir),
+        shell_quote(bin),
+        shell_quote(session_id)
+    );
+
+    let terminals: [(&str, Vec<&str>); 7] = [
+        ("x-terminal-emulator", vec!["-e"]),
+        ("gnome-terminal", vec!["--"]),
+        ("konsole", vec!["-e"]),
+        ("xfce4-terminal", vec!["-x"]),
+        ("kitty", vec![]),
+        ("alacritty", vec!["-e"]),
+        ("xterm", vec!["-e"]),
+    ];
+
+    for (term, prefix) in terminals {
+        if which(term).is_none() {
+            continue;
+        }
+        let mut cmd = Command::new(term);
+        cmd.args(&prefix).arg("sh").arg("-lc").arg(&script);
+        // Sağlayıcı değişkenleri terminaldeki Claude Code oturumuna da geçsin.
+        apply_env(&mut cmd, env_extra);
+        if cmd.spawn().is_ok() {
+            return Ok(());
+        }
+    }
+    Err("Uygun bir terminal bulunamadı".into())
+}
+
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// Oturumun transkript dosyasını (geçmişini) diskten siler.
+/// Dosya yoksa `false` döner.
+pub fn delete_transcript(session_id: &str, cwd: &str, settings: &Settings) -> Result<bool, String> {
+    let Some(path) = transcript_for(session_id, cwd, settings) else {
+        return Ok(false);
+    };
+    match fs::remove_file(&path) {
+        Ok(()) => {
+            // Klasör tamamen boş kaldıysa temizle (yalnızca boşsa).
+            if let Some(parent) = path.parent() {
+                let _ = fs::remove_dir(parent);
+            }
+            Ok(true)
+        }
+        Err(err) => Err(format!("{} silinemedi: {err}", path.display())),
+    }
+}
+
+/// Sağlayıcı/ek ortam değişkenlerini alt sürece aktarır.
+fn apply_env(cmd: &mut Command, env_extra: &BTreeMap<String, String>) {
+    for (key, value) in env_extra {
+        cmd.env(key, value);
+    }
+}
+
+pub fn running_ids(runners: &Runners) -> Vec<String> {
+    runners
+        .lock()
+        .map(|map| map.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+pub fn stop(runners: &Runners, session_id: &str) -> bool {
+    let handle = {
+        let mut map = match runners.lock() {
+            Ok(map) => map,
+            Err(_) => return false,
+        };
+        map.remove(session_id)
+    };
+    if let Some(runner) = handle {
+        if let Ok(mut guard) = runner.lock() {
+            guard.stdin.take();
+            let _ = guard.child.kill();
+        }
+        true
+    } else {
+        false
+    }
+}
+
+pub fn cleanup_stale(runners: &Runners) {
+    if let Ok(mut map) = runners.lock() {
+        map.retain(|_, runner| match runner.lock() {
+            Ok(mut guard) => matches!(guard.child.try_wait(), Ok(None)),
+            Err(_) => false,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slash_command_text_is_unwrapped() {
+        let raw = "<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>";
+        assert_eq!(command_text(raw).as_deref(), Some("/model"));
+
+        let with_args = "<command-name>/model</command-name><command-args>glm-5.3</command-args>";
+        assert_eq!(command_text(with_args).as_deref(), Some("/model glm-5.3"));
+
+        assert_eq!(command_text("normal mesaj"), None);
+    }
+
+    #[test]
+    fn local_command_output_is_unwrapped() {
+        let raw = "<local-command-stdout>Current model: `glm-5.3`\nUsage: /model <name>.</local-command-stdout>";
+        assert_eq!(
+            command_output(raw),
+            "Current model: `glm-5.3`\nUsage: /model <name>."
+        );
+        assert_eq!(command_output("  düz metin  "), "düz metin");
+    }
+
+    #[test]
+    fn assistant_text_reads_local_command_output() {
+        // Gerçek `/model` çıktısından alınmış örnek.
+        let value: Value = serde_json::from_str(
+            r#"{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":""}]},"local_command_source":"<local-command-stdout>Current model: `glm-5.3`\nUsage: /model <name>.</local-command-stdout>"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            assistant_text(&value),
+            "Current model: `glm-5.3`\nUsage: /model <name>."
+        );
+
+        let normal: Value = serde_json::from_str(
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Merhaba dünya"}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(assistant_text(&normal), "Merhaba dünya");
+
+        let empty: Value = serde_json::from_str(r#"{"type":"assistant","message":{"content":[]}}"#).unwrap();
+        assert_eq!(assistant_text(&empty), "");
+    }
+
+    #[test]
+    fn history_parses_slash_commands() {
+        let dir = std::env::temp_dir().join(format!("dor-cmd-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s1.jsonl");
+        let lines = [
+            r#"{"type":"user","timestamp":"2026-10-31T10:32:02.269Z","message":{"role":"user","content":"<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>"}}"#,
+            r#"{"type":"system","subtype":"local_command","timestamp":"2026-10-31T10:32:02.270Z","content":"<local-command-stdout>Current model: `glm-5.3`</local-command-stdout>"}"#,
+        ];
+        fs::write(&path, lines.join("\n")).unwrap();
+
+        let messages = parse_transcript(&path, None);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].role, "user");
+        assert_eq!(messages[0].text, "/model");
+        assert_eq!(messages[1].role, "assistant");
+        assert_eq!(messages[1].text, "Current model: `glm-5.3`");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Gerçek bir transkript dosyasını çözümler (elle doğrulama için):
+    /// `DOT_DOR_TRANSCRIPT=/yol/dosya.jsonl cargo test -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn parse_real_transcript_when_asked() {
+        let Ok(path) = std::env::var("DOT_DOR_TRANSCRIPT") else {
+            return;
+        };
+        let messages = parse_transcript(Path::new(&path), None);
+        for message in &messages {
+            println!("[{}] {}", message.role, message.text.replace('\n', " ⏎ "));
+        }
+        assert!(!messages.is_empty());
+    }
+
+    #[test]
+    fn delete_transcript_removes_file_and_keeps_others() {
+        let root = std::env::temp_dir().join(format!("dor-del-{}", std::process::id()));
+        let folder = root.join("-tmp-demo");
+        fs::create_dir_all(&folder).unwrap();
+        let target = folder.join("abc-123.jsonl");
+        let keep = folder.join("other-456.jsonl");
+        fs::write(&target, "{}").unwrap();
+        fs::write(&keep, "{}").unwrap();
+
+        let mut settings = Settings::default();
+        settings.projects_dir = root.to_string_lossy().to_string();
+
+        let removed = delete_transcript("abc-123", "/tmp/demo", &settings).unwrap();
+        assert!(removed, "transkript silinmeliydi");
+        assert!(!target.exists(), "hedef dosya hâlâ var");
+        assert!(keep.exists(), "diğer transkript silinmemeli");
+
+        // İkinci çağrı dosya yok → false
+        assert!(!delete_transcript("abc-123", "/tmp/demo", &settings).unwrap());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn env_extra_provider_variables_are_forwarded() {
+        let mut cmd = Command::new("true");
+        let mut env = BTreeMap::new();
+        env.insert(
+            "ANTHROPIC_BASE_URL".to_string(),
+            "https://evren-llmapi.ssyz.org.tr".to_string(),
+        );
+        env.insert("ANTHROPIC_AUTH_TOKEN".to_string(), "evren_llm_test".to_string());
+        env.insert("ANTHROPIC_MODEL".to_string(), "glm-5.3".to_string());
+        env.insert(
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".to_string(),
+            "1".to_string(),
+        );
+
+        apply_env(&mut cmd, &env);
+
+        let pairs: Vec<(String, Option<String>)> = cmd
+            .get_envs()
+            .map(|(key, value)| {
+                (
+                    key.to_string_lossy().to_string(),
+                    value.map(|v| v.to_string_lossy().to_string()),
+                )
+            })
+            .collect();
+
+        for (key, value) in &env {
+            assert!(
+                pairs.contains(&(key.clone(), Some(value.clone()))),
+                "{key} aktarılmadı"
+            );
+        }
+    }
+}
+
+pub fn history(session_id: &str, cwd: &str, settings: &Settings) -> Vec<Message> {
+    match transcript_for(session_id, cwd, settings) {
+        Some(path) => parse_transcript(&path, Some(400)),
+        None => Vec::new(),
+    }
+}
+
+pub fn empty_runners() -> Runners {
+    Arc::new(Mutex::new(HashMap::new()))
+}

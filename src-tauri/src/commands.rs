@@ -1,0 +1,129 @@
+use tauri::State;
+
+use crate::claude;
+use crate::model::{DiscoveredSession, Message, Persisted, Session, Settings, UsageSnapshot};
+use crate::store;
+use crate::update::{self, UpdateCheck};
+use crate::usage;
+use crate::AppState;
+
+#[tauri::command]
+pub fn load_state() -> Persisted {
+    store::load()
+}
+
+#[tauri::command]
+pub fn save_state(state: Persisted) -> Result<(), String> {
+    store::save(&state)
+}
+
+#[tauri::command]
+pub fn send_message(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    session: Session,
+    prompt: String,
+    settings: Settings,
+) -> Result<(), String> {
+    claude::spawn(app, state.runners.clone(), session, prompt, settings)
+}
+
+/// Ekrandaki onay seçeneklerinden birini Claude sürecine iletir.
+#[tauri::command]
+pub fn respond_permission(
+    state: State<'_, AppState>,
+    session_id: String,
+    request_id: String,
+    decision: String,
+    message: Option<String>,
+) -> Result<(), String> {
+    claude::respond_permission(
+        &state.runners,
+        &session_id,
+        &request_id,
+        &decision,
+        message,
+    )
+}
+
+#[tauri::command]
+pub fn stop_session(state: State<'_, AppState>, session_id: String) -> bool {
+    claude::stop(&state.runners, &session_id)
+}
+
+#[tauri::command]
+pub fn running_sessions(state: State<'_, AppState>) -> Vec<String> {
+    claude::cleanup_stale(&state.runners);
+    claude::running_ids(&state.runners)
+}
+
+#[tauri::command]
+pub fn load_history(session_id: String, cwd: String, settings: Settings) -> Vec<Message> {
+    claude::history(&session_id, &cwd, &settings)
+}
+
+#[tauri::command]
+pub fn discover_sessions(settings: Settings) -> Vec<DiscoveredSession> {
+    claude::discover(&settings)
+}
+
+#[tauri::command]
+pub fn usage_snapshot(state: State<'_, AppState>, settings: Settings) -> UsageSnapshot {
+    usage::snapshot(&state.usage, &settings)
+}
+
+#[tauri::command]
+pub fn resolve_claude(settings: Settings) -> String {
+    claude::find_bin(&settings)
+}
+
+#[tauri::command]
+pub fn claude_version(settings: Settings) -> String {
+    let bin = claude::find_bin(&settings);
+    claude::version(&bin)
+}
+
+#[tauri::command]
+pub fn delete_session_transcript(
+    session_id: String,
+    cwd: String,
+    settings: Settings,
+) -> Result<bool, String> {
+    claude::delete_transcript(&session_id, &cwd, &settings)
+}
+
+#[tauri::command]
+pub fn open_terminal(cwd: String, session_id: String, settings: Settings) -> Result<(), String> {
+    let bin = claude::find_bin(&settings);
+    claude::open_terminal(&cwd, &session_id, &bin, &settings.env_extra)
+}
+
+#[tauri::command]
+pub fn app_version() -> String {
+    update::current_version()
+}
+
+#[tauri::command]
+pub async fn update_check(settings: Settings) -> UpdateCheck {
+    tauri::async_runtime::spawn_blocking(move || update::check(&settings))
+        .await
+        .unwrap_or_else(|err| UpdateCheck {
+            current_version: update::current_version(),
+            error: format!("güncelleme kontrolü başarısız: {err}"),
+            ..Default::default()
+        })
+}
+
+#[tauri::command]
+pub async fn update_install(settings: Settings, source: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || update::install(&settings, &source))
+        .await
+        .map_err(|err| format!("kurulum iptal edildi: {err}"))?
+}
+
+#[tauri::command]
+pub async fn update_git_pull(settings: Settings) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || update::git_pull(&settings))
+        .await
+        .map_err(|err| format!("git güncellemesi başarısız: {err}"))?
+}

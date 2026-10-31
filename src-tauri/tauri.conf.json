@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Dot Orkestraci Robot",
+  "version": "1.0.0",
+  "identifier": "dev.dot.orkestraci",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Dot Orkestraci Robot",
+        "width": 1480,
+        "height": 940,
+        "minWidth": 980,
+        "minHeight": 620,
+        "decorations": false,
+        "transparent": false,
+        "backgroundColor": "#07090e",
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "DeveloperTool",
+    "shortDescription": "Claude Code oturum orkestrasyonu",
+    "longDescription": "Claude Code oturumlarını taşınabilir/boyutlandırılabilir kartlar halinde yöneten, sohbet geçmişini gösteren ve yeni mesaj göndermeyi sağlayan Linux masaüstü uygulaması."
+  }
+}

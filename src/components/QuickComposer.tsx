@@ -1,0 +1,169 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+
+import { IS_TAURI } from "../api";
+import type { Settings } from "../types";
+import { IconFolder, IconSend, IconSpark } from "./Icons";
+import { ModelPicker } from "./ModelPicker";
+import { SlashMenu } from "./SlashMenu";
+import { applySlash, matchSlash, type SlashMatch } from "../slash";
+
+interface QuickComposerProps {
+  settings: Settings;
+  onStart: (text: string, model: string, cwd: string) => void;
+}
+
+/** Bir yolun yalnızca son parçasını (klasör adını) döndürür. */
+function folderName(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  if (!trimmed) return path.startsWith("/") ? "/" : "";
+  const parts = trimmed.split(/[\\/]/);
+  return parts[parts.length - 1] || trimmed;
+}
+
+/** Ana sayfanın altındaki hızlı yeni oturum kutusu. */
+export function QuickComposer({ settings, onStart }: QuickComposerProps) {
+  const [draft, setDraft] = useState("");
+  const [model, setModel] = useState("");
+  const [cwd, setCwd] = useState(settings.defaultCwd || "");
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashHidden, setSlashHidden] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const slashItems = useMemo(() => (slashHidden ? null : matchSlash(draft)), [
+    draft,
+    slashHidden,
+  ]);
+
+  // Draft değişince seçim başa döner, gizleme sıfırlanır.
+  useEffect(() => {
+    setSlashIndex(0);
+    setSlashHidden(false);
+  }, [draft]);
+
+  const pickFolder = async () => {
+    if (!IS_TAURI) {
+      const typed = window.prompt("Proje klasörü yolu", cwd || "/home/");
+      if (typed) setCwd(typed);
+      return;
+    }
+    try {
+      const picked = await open({
+        directory: true,
+        multiple: false,
+        title: "Proje klasörü seç",
+        defaultPath: cwd || undefined,
+      });
+      if (typeof picked === "string") setCwd(picked);
+    } catch (err) {
+      console.warn("klasör seçilemedi", err);
+    }
+  };
+
+  const submit = () => {
+    const value = draft.trim();
+    if (!value) return;
+    onStart(value, model, cwd.trim());
+    setDraft("");
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
+  };
+
+  const grow = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setDraft(event.target.value);
+    const el = event.target;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(160, el.scrollHeight)}px`;
+  };
+
+  const pickSlash = (item: SlashMatch) => {
+    setDraft(applySlash(item.command));
+    setSlashHidden(true);
+    textareaRef.current?.focus();
+  };
+
+  const handleKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashItems && slashItems.length > 0) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setSlashIndex((value) => (value + 1) % slashItems.length);
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setSlashIndex((value) => (value - 1 + slashItems.length) % slashItems.length);
+        return;
+      }
+      if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        const item = slashItems[slashIndex] ?? slashItems[0];
+        if (item) pickSlash(item);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSlashHidden(true);
+        return;
+      }
+    }
+
+    if (event.key === "Escape") {
+      setSlashHidden(true);
+      return;
+    }
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      submit();
+    }
+  };
+
+  return (
+    <div className="quick-composer">
+      <div className="quick-head">
+        <span className="quick-label">
+          <IconSpark size={11} />
+          Yeni oturum
+        </span>
+        <span className="quick-hint">
+          Enter ile gönder · Shift+Enter yeni satır · Mesaj yeni bir kart açar
+        </span>
+      </div>
+      <div className="composer-box">
+        {slashItems && slashItems.length > 0 ? (
+          <SlashMenu
+            items={slashItems}
+            active={slashIndex}
+            onPick={pickSlash}
+            onHover={setSlashIndex}
+          />
+        ) : null}
+        <button
+          className="cwd-btn"
+          onClick={pickFolder}
+          type="button"
+          title={cwd ? `Proje klasörü: ${cwd}` : "Proje klasörü seç"}
+        >
+          <IconFolder size={13} />
+          <span className="cwd-btn-label">{folderName(cwd) || "Klasör"}</span>
+        </button>
+        <ModelPicker model={model} settings={settings} onChange={setModel} />
+        <textarea
+          ref={textareaRef}
+          className="composer-input"
+          placeholder="Ne yapmak istersin?  (Enter gönder · Shift+Enter yeni satır)"
+          value={draft}
+          onChange={grow}
+          onKeyDown={handleKey}
+          rows={1}
+        />
+        <button
+          className="send-btn"
+          disabled={!draft.trim()}
+          onClick={submit}
+          title="Yeni oturum başlat (Enter)"
+        >
+          <IconSend />
+        </button>
+      </div>
+    </div>
+  );
+}

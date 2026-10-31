@@ -1,0 +1,189 @@
+export type Accent = "violet" | "cyan" | "emerald" | "amber" | "rose";
+export type Status = "idle" | "running" | "done" | "error";
+
+export interface Session {
+  id: string;
+  name: string;
+  cwd: string;
+  model: string;
+  permissionMode: string;
+  accent: Accent;
+  /** Kartın bulunduğu sayfa kimliği. */
+  page: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  createdAt: number;
+  lastActivity: number;
+  status: Status;
+  started: boolean;
+  unread: number;
+  lastPreview: string;
+  lastRole: string;
+  outputs: number;
+  pinned: boolean;
+}
+
+export interface Settings {
+  claudeBin: string;
+  projectsDir: string;
+  defaultModel: string;
+  defaultPermissionMode: string;
+  defaultCwd: string;
+  envExtra: Record<string, string>;
+  ignoreSessionModel: boolean;
+  snap: number;
+  showGrid: boolean;
+  animate: boolean;
+  autoImport: boolean;
+  usageMode: "local" | "command";
+  usageCommand: string;
+  dailyBudgetTokens: number;
+  usageRefreshS: number;
+  theme: "dark" | "light" | "system";
+  updateMode: "off" | "manifest" | "git";
+  updateManifestUrl: string;
+  updateGitDir: string;
+  updateGitBranch: string;
+  updateAutoCheck: boolean;
+}
+
+export interface WindowGeom {
+  width: number;
+  height: number;
+}
+
+/** Sayfa teması: sekme rengi ve tuval tonu. */
+export type PageTheme = "violet" | "cyan" | "emerald" | "amber" | "rose" | "slate";
+
+export const PAGE_THEMES: { id: PageTheme; label: string }[] = [
+  { id: "violet", label: "Mor" },
+  { id: "cyan", label: "Camgöbeği" },
+  { id: "emerald", label: "Yeşil" },
+  { id: "amber", label: "Amber" },
+  { id: "rose", label: "Gül" },
+  { id: "slate", label: "Gri" },
+];
+
+/** Pano sayfası: her sayfa kendi kart yerleşimine sahip ayrı bir anasayfa. */
+export interface BoardPage {
+  id: string;
+  name: string;
+  theme: PageTheme;
+  createdAt: number;
+}
+
+export interface Persisted {
+  settings: Settings;
+  sessions: Session[];
+  pages: BoardPage[];
+  activePage: string;
+  window: WindowGeom;
+  counters: Record<string, number>;
+}
+
+export interface ToolRef {
+  name: string;
+  detail: string;
+}
+
+export interface Message {
+  role: "user" | "assistant" | "system" | "error";
+  text: string;
+  ts: number;
+  tools: ToolRef[];
+  model: string;
+}
+
+export interface DiscoveredSession {
+  id: string;
+  cwd: string;
+  title: string;
+  model: string;
+  lastActivity: number;
+  outputs: number;
+  path: string;
+}
+
+export interface UsageSnapshot {
+  todayTokens: number;
+  todayInput: number;
+  todayOutput: number;
+  todayOutputs: number;
+  totalOutputs: number;
+  budget: number;
+  commandText: string;
+  updatedAt: number;
+}
+
+export interface GitInfo {
+  repo: boolean;
+  dir: string;
+  branch: string;
+  commit: string;
+  behind: number;
+  ahead: number;
+  dirty: boolean;
+  error: string;
+}
+
+export interface UpdateCheck {
+  mode: string;
+  currentVersion: string;
+  latestVersion: string;
+  available: boolean;
+  notes: string;
+  downloadUrl: string;
+  published: string;
+  git?: GitInfo | null;
+  error: string;
+  checkedAt: number;
+}
+
+/** Claude'un araç kullanmadan önce istediği izin. */
+export interface PermissionRequest {
+  sessionId: string;
+  requestId: string;
+  tool: string;
+  detail: string;
+  input: unknown;
+  blockedPath?: string;
+  /** "Her zaman izin ver" için CLI'nin önerdiği kalıcı izinler. */
+  suggestions: unknown[];
+}
+
+/** Onay ekranındaki karar. */
+export type PermissionDecision = "allow" | "always" | "deny";
+
+export interface RunnerEvent {
+  sessionId: string;
+  kind:
+    | "started"
+    | "init"
+    | "delta"
+    | "tool"
+    | "assistant"
+    | "result"
+    | "permission_request"
+    | "error"
+    | "stderr"
+    | "exit";
+  text?: string;
+  name?: string;
+  detail?: string;
+  tools?: ToolRef[];
+  model?: string;
+  isError?: boolean;
+  code?: number;
+  resume?: boolean;
+  cwd?: string;
+  usage?: Record<string, number>;
+  cost?: number;
+  durationMs?: number;
+  requestId?: string;
+  tool?: string;
+  input?: unknown;
+  suggestions?: unknown[];
+  blockedPath?: string;
+}

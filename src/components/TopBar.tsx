@@ -1,0 +1,163 @@
+import { useEffect, useMemo, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+import { IS_TAURI, fmtClock, fmtDate, fmtInt, fmtTokens } from "../api";
+import type { UsageSnapshot } from "../types";
+import { IconClose, IconGear, IconMaximize, IconMinimize, IconPlus, IconRefresh } from "./Icons";
+
+interface TopBarProps {
+  usage: UsageSnapshot | null;
+  onNew: () => void;
+  onSettings: () => void;
+  onUpdate: () => void;
+  updateAvailable: boolean;
+}
+
+function UsageRing({ percent }: { percent: number }) {
+  const radius = 9.2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, percent));
+  const offset = circumference * (1 - clamped / 100);
+  return (
+    <svg className="usage-ring" width="24" height="24" viewBox="0 0 24 24">
+      <defs>
+        <linearGradient id="usageGradient" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#8b5cf6" />
+          <stop offset="100%" stopColor="#22d3ee" />
+        </linearGradient>
+      </defs>
+      <circle cx="12" cy="12" r={radius} fill="none" stroke="rgba(255,255,255,0.10)" strokeWidth="3.2" />
+      <circle
+        cx="12"
+        cy="12"
+        r={radius}
+        fill="none"
+        stroke="url(#usageGradient)"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={offset}
+        transform="rotate(-90 12 12)"
+      />
+    </svg>
+  );
+}
+
+export function TopBar({ usage, onNew, onSettings, onUpdate, updateAvailable }: TopBarProps) {
+  const [clock, setClock] = useState(new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const percent = useMemo(() => {
+    if (!usage || usage.budget <= 0) return 0;
+    return Math.round((1 - Math.min(1, usage.todayTokens / usage.budget)) * 100);
+  }, [usage]);
+
+  const win = IS_TAURI ? getCurrentWindow() : null;
+
+  const control = (action: () => void) => (event: React.MouseEvent) => {
+    event.stopPropagation();
+    if (!win) return;
+    try {
+      action();
+    } catch (err) {
+      console.warn("pencere işlemi", err);
+    }
+  };
+
+  return (
+    <header
+      className="topbar"
+      data-tauri-drag-region
+      onDoubleClick={() => {
+        if (win) win.toggleMaximize();
+      }}
+    >
+      <div className="topbar-left" data-tauri-drag-region>
+        <img className="brand-logo" src="/logo.svg" alt="Dot Orkestraci" data-tauri-drag-region />
+        <div className="brand" data-tauri-drag-region>
+          <span className="brand-title" data-tauri-drag-region>Dot Orkestraci</span>
+          <span className="brand-sub" data-tauri-drag-region>ROBOT</span>
+        </div>
+        <div className="topbar-divider" />
+        <div className="clock" data-tauri-drag-region>
+          <span className="clock-time">{fmtClock(clock)}</span>
+          <span className="clock-date">{fmtDate(clock)}</span>
+        </div>
+      </div>
+
+      <div className="topbar-spacer" data-tauri-drag-region />
+
+      <div className="topbar-right">
+        <button className="new-btn" onClick={onNew}>
+          <IconPlus size={15} />
+          <span>Yeni Oturum</span>
+        </button>
+
+        <div
+          className="chip usage-chip"
+          title={
+            usage
+              ? [
+                  `Bugün: ${fmtInt(usage.todayTokens)} token`,
+                  `Girdi: ${fmtInt(usage.todayInput)} · Çıktı: ${fmtInt(usage.todayOutput)}`,
+                  `Günlük bütçe: ${fmtInt(usage.budget)} token`,
+                  usage.commandText ? `Komut: ${usage.commandText}` : "",
+                ]
+                  .filter(Boolean)
+                  .join("\n")
+              : "Kullanım bilgisi yükleniyor"
+          }
+        >
+          <UsageRing percent={percent} />
+          <div className="chip-text">
+            <span className="chip-title">KALAN</span>
+            <span className="chip-value">{usage ? `${percent}%` : "—"}</span>
+          </div>
+          <span className="chip-sub">
+            {usage ? `${fmtTokens(usage.todayTokens)} / ${fmtTokens(usage.budget)}` : "token"}
+          </span>
+        </div>
+
+        <div
+          className="chip outputs-chip"
+          title={usage ? `Bugün ${fmtInt(usage.todayOutputs)} yanıt üretildi` : "Çıktı sayısı"}
+        >
+          <div className="chip-text">
+            <span className="chip-title">ÇIKTI</span>
+            <span className="chip-value">{usage ? fmtInt(usage.totalOutputs) : "—"}</span>
+          </div>
+          <span className="chip-sub">{usage ? `bugün ${fmtInt(usage.todayOutputs)}` : "yanıt"}</span>
+        </div>
+
+        <button
+          className={`icon-btn update-btn ${updateAvailable ? "available" : ""}`}
+          onClick={onUpdate}
+          title={updateAvailable ? "Yeni sürüm hazır — güncelle" : "Güncelleme"}
+        >
+          <IconRefresh size={17} />
+          {updateAvailable ? <span className="update-dot" /> : null}
+        </button>
+
+        <button className="icon-btn" onClick={onSettings} title="Ayarlar">
+          <IconGear size={18} />
+        </button>
+
+        <div className="win-controls">
+          <button className="win-btn" onClick={control(() => win?.minimize())} title="Küçült">
+            <IconMinimize />
+          </button>
+          <button className="win-btn" onClick={control(() => win?.toggleMaximize())} title="Büyüt">
+            <IconMaximize />
+          </button>
+          <button className="win-btn close" onClick={control(() => win?.close())} title="Kapat">
+            <IconClose size={14} />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

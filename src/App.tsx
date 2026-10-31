@@ -1,0 +1,1230 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+
+import {
+  APP_VERSION,
+  IS_TAURI,
+  api,
+  dispatchRunnerEvent,
+  fmtInt,
+  fmtTokens,
+  now,
+  onRunnerEvent,
+  shorten,
+  uid,
+} from "./api";
+import type {
+  BoardPage,
+  PageTheme,
+  DiscoveredSession,
+  PermissionDecision,
+  PermissionRequest,
+  Persisted,
+  RunnerEvent,
+  Session,
+  Settings,
+  UsageSnapshot,
+} from "./types";
+import { ChatDialog } from "./components/ChatDialog";
+import { PermissionDialog } from "./components/PermissionDialog";
+import { DeleteSessionDialog } from "./components/DeleteSessionDialog";
+import { ImportDialog } from "./components/ImportDialog";
+import { NewSessionDialog, type NewSessionData } from "./components/NewSessionDialog";
+import { PageBar } from "./components/PageBar";
+import { QuickComposer } from "./components/QuickComposer";
+import { SessionCard } from "./components/SessionCard";
+import { SettingsDialog } from "./components/SettingsDialog";
+import { UpdateDialog } from "./components/UpdateDialog";
+import { TopBar } from "./components/TopBar";
+import { IconImport, IconPlus, IconSpark } from "./components/Icons";
+import {
+  type ArrowDirection,
+  CARD_GAP,
+  CARD_H,
+  CARD_MARGIN,
+  CARD_W,
+  GRID_STEP,
+  MIN_H,
+  MIN_W,
+  alignLayout,
+  cardBounds,
+  clampRect,
+  findFreeSpot,
+  firstInReadingOrder,
+  nearestFreeSpot,
+  neighborInDirection,
+  normalizeLayout,
+  pageLayout,
+  rebaseToTopLeft,
+  repairOverflow,
+  resizeLimits,
+  snapIntoBounds,
+  tidyLayout,
+  snapToGrid,
+} from "./layout";
+import { newPageId, nextPageName, nextPageTheme, normalizePages } from "./pages";
+
+/** Tuval kenarında bırakılacak dış boşluk (~1 cm). */
+const CANVAS_PAD = CARD_MARGIN;
+
+function sessionFromDiscovered(
+  item: DiscoveredSession,
+  index: number,
+  defaultPermission: string,
+): Session {
+  return {
+    id: item.id,
+    name: shorten(item.title, 46) || "İçe aktarılan oturum",
+    cwd: item.cwd,
+    model: item.model,
+    permissionMode: defaultPermission,
+    accent: (["violet", "cyan", "emerald", "amber", "rose"] as const)[index % 5],
+    page: "",
+    x: CARD_MARGIN,
+    y: CARD_MARGIN,
+    w: CARD_W,
+    h: CARD_H,
+    createdAt: item.lastActivity,
+    lastActivity: item.lastActivity,
+    status: "idle",
+    started: true,
+    unread: 0,
+    lastPreview: "",
+    lastRole: "",
+    outputs: item.outputs,
+    pinned: false,
+  };
+}
+
+export default function App() {
+  const [state, setState] = useState<Persisted | null>(null);
+  const [usage, setUsage] = useState<UsageSnapshot | null>(null);
+  const [usageNonce, setUsageNonce] = useState(0);
+  const [running, setRunning] = useState<Set<string>>(new Set());
+  const [chatId, setChatId] = useState<string | null>(null);
+  /** Ok tuşlarıyla gezinmede seçili kart. */
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingFirst, setPendingFirst] = useState<Record<string, string>>({});
+  const [approvals, setApprovals] = useState<PermissionRequest[]>([]);
+  const [modal, setModal] = useState<"new" | "settings" | "import" | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [appVersion, setAppVersion] = useState(APP_VERSION);
+  const mainRef = useRef<HTMLElement>(null);
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+
+  /** Tuval boyutu (render sırasında güncellenir). */
+  const layoutRef = useRef({ width: 0, height: 0 });
+  const [booted, setBooted] = useState(false);
+  const [discovered, setDiscovered] = useState<DiscoveredSession[]>([]);
+  const [discoverLoading, setDiscoverLoading] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Görünür pano alanını ölç: tuval en az bu kadar olmalı, fazlası kaydırma yaratır.
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    const update = () => setViewport({ width: el.clientWidth, height: el.clientHeight });
+    update();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [booted]);
+
+  const saveTimer = useRef<number | null>(null);
+  const previewBuffer = useRef<Record<string, { text: string; role: string }>>({});
+  const previewTimer = useRef<number | null>(null);
+  const toastTimer = useRef<number | null>(null);
+  const stateRef = useRef<Persisted | null>(null);
+  const firstSave = useRef(true);
+
+  stateRef.current = state;
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3600);
+  }, []);
+
+  const updateSession = useCallback(
+    (id: string, patch: Partial<Session> | ((session: Session) => Session)) => {
+      setState((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          sessions: prev.sessions.map((session) => {
+            if (session.id !== id) return session;
+            return typeof patch === "function" ? patch(session) : { ...session, ...patch };
+          }),
+        };
+      });
+    },
+    [],
+  );
+
+  const queuePreview = useCallback((id: string, text: string, role: string) => {
+    previewBuffer.current[id] = { text, role };
+    if (previewTimer.current != null) return;
+    previewTimer.current = window.setTimeout(() => {
+      previewTimer.current = null;
+      const buffer = previewBuffer.current;
+      previewBuffer.current = {};
+      setState((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          sessions: prev.sessions.map((session) =>
+            buffer[session.id]
+              ? {
+                  ...session,
+                  lastPreview: buffer[session.id].text,
+                  lastRole: buffer[session.id].role,
+                }
+              : session,
+          ),
+        };
+      });
+    }, 250);
+  }, []);
+
+  const handleEvent = useCallback(
+    (event: RunnerEvent) => {
+      const id = event.sessionId;
+      switch (event.kind) {
+        case "started":
+          setRunning((prev) => new Set(prev).add(id));
+          updateSession(id, (session) => ({
+            ...session,
+            status: "running",
+            started: true,
+            lastActivity: now(),
+          }));
+          break;
+        case "delta":
+          queuePreview(id, event.text || "", "assistant");
+          break;
+        case "assistant":
+          updateSession(id, (session) => ({
+            ...session,
+            outputs: session.outputs + 1,
+            lastPreview: event.text || session.lastPreview,
+            lastRole: "assistant",
+            lastActivity: now(),
+          }));
+          break;
+        case "permission_request":
+          if (event.requestId) {
+            const request: PermissionRequest = {
+              sessionId: id,
+              requestId: event.requestId,
+              tool: event.tool || event.name || "Araç",
+              detail: event.detail || "",
+              input: event.input,
+              blockedPath: event.blockedPath || undefined,
+              suggestions: event.suggestions || [],
+            };
+            setApprovals((prev) =>
+              prev.some((item) => item.requestId === request.requestId) ? prev : [...prev, request],
+            );
+          }
+          break;
+        case "result":
+          setApprovals((prev) => prev.filter((item) => item.sessionId !== id));
+          updateSession(id, (session) => ({
+            ...session,
+            status: event.isError ? "error" : "done",
+            lastPreview: event.isError ? event.text || "Hata" : event.text || session.lastPreview,
+            lastActivity: now(),
+          }));
+          setUsageNonce((value) => value + 1);
+          break;
+        case "error":
+          updateSession(id, (session) => ({
+            ...session,
+            status: "error",
+            lastPreview: event.text || "Hata",
+            lastActivity: now(),
+          }));
+          break;
+        case "exit":
+          setApprovals((prev) => prev.filter((item) => item.sessionId !== id));
+          setRunning((prev) => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+          updateSession(id, (session) => ({
+            ...session,
+            status: session.status === "running" ? "done" : session.status,
+          }));
+          setUsageNonce((value) => value + 1);
+          break;
+        default:
+          break;
+      }
+    },
+    [queuePreview, updateSession],
+  );
+
+  // ---- ilk yükleme ---------------------------------------------------
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const loaded = await api.loadState();
+        if (!alive) return;
+        // Eski varsayılan ızgara aralığı (8 px) çok sıktı; 32 px'e taşı.
+        if (loaded.settings && loaded.settings.snap === 8) {
+          loaded.settings = { ...loaded.settings, snap: 32 };
+        }
+        const paged = normalizePages(loaded);
+        const step = paged.settings.snap > 1 ? paged.settings.snap : GRID_STEP;
+        const availableWidth = window.innerWidth || 1480;
+        // Kart genişliği 3 sütun sığacak şekilde sınırlanır (yatay kaydırma olmasın).
+        const maxCardW = Math.max(
+          MIN_W,
+          Math.floor((availableWidth - CARD_MARGIN * 2 - CARD_GAP * 2) / 3 / step) * step,
+        );
+        // Kart yerleşimini sayfa bazında onar: ızgaraya hizala, taşmayı çöz.
+        const fixedSessions = paged.pages.flatMap((page) =>
+          repairOverflow(
+            alignLayout(
+              rebaseToTopLeft(
+                paged.sessions
+                  .filter((session) => session.page === page.id)
+                  .map((session) => ({ ...session, w: Math.min(session.w, maxCardW) })),
+                CARD_MARGIN,
+                step,
+              ),
+              step,
+              CARD_MARGIN,
+            ),
+            availableWidth,
+          ),
+        );
+        const normalized: Persisted = { ...paged, sessions: fixedSessions };
+        setState(normalized);
+        setBooted(true);
+        // Göç (sayfalar) veya yerleşim onarımı yapıldıysa hemen diske yaz.
+        const migrated =
+          !Array.isArray(loaded.pages) ||
+          loaded.pages.length === 0 ||
+          loaded.pages.some((page) => !page.theme);
+        const repaired = fixedSessions.some((session, index) => {
+          const before = loaded.sessions[index];
+          return (
+            !before ||
+            before.x !== session.x ||
+            before.y !== session.y ||
+            before.w !== session.w ||
+            before.h !== session.h ||
+            before.page !== session.page
+          );
+        });
+        if (migrated || repaired) {
+          api.saveState(normalized).catch((err) => console.warn("kaydetme", err));
+        }
+
+        // Sürüm + (açıksa) güncelleme kontrolü
+        api
+          .appVersion()
+          .then((version) => {
+            if (alive && version) setAppVersion(version);
+          })
+          .catch(() => undefined);
+
+        if (normalized.settings.updateMode !== "off" && normalized.settings.updateAutoCheck) {
+          api
+            .updateCheck(normalized.settings)
+            .then((check) => {
+              if (alive) setUpdateAvailable(Boolean(check.available));
+            })
+            .catch(() => undefined);
+        }
+
+        if (loaded.sessions.length === 0 && loaded.settings.autoImport) {
+          try {
+            const found = await api.discoverSessions(loaded.settings);
+            if (!alive || found.length === 0) return;
+            const page = normalized.activePage;
+            const placed: Session[] = [];
+            found.slice(0, 6).forEach((item, index) => {
+              const session = sessionFromDiscovered(
+                item,
+                index,
+                loaded.settings.defaultPermissionMode,
+              );
+              session.page = page;
+              const spot = findFreeSpot(placed, session.w, session.h);
+              session.x = spot.x;
+              session.y = spot.y;
+              placed.push(session);
+            });
+            setState((prev) => (prev ? { ...prev, sessions: placed } : prev));
+          } catch (err) {
+            console.warn("içe aktarma", err);
+          }
+        }
+      } catch (err) {
+        console.error(err);
+        showToast(`Durum yüklenemedi: ${String(err)}`);
+        setBooted(true);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [showToast]);
+
+  // ---- olaylar + çalışan süreçler ------------------------------------
+  useEffect(() => {
+    // Hem Tauri olayları hem tarayıcı demosu aynı veriyolundan geçer.
+    const stopBus = onRunnerEvent(handleEvent);
+    if (!IS_TAURI) return stopBus;
+
+    let unlisten: (() => void) | undefined;
+    api
+      .runningSessions()
+      .then((ids) => setRunning(new Set(ids)))
+      .catch(() => undefined);
+
+    listen<RunnerEvent>("runner://event", (event) => {
+      dispatchRunnerEvent(event.payload);
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch((err) => console.warn("olay dinleyici", err));
+
+    return () => {
+      stopBus();
+      unlisten?.();
+    };
+  }, [handleEvent]);
+
+  // ---- kalıcılık ------------------------------------------------------
+  useEffect(() => {
+    if (!state) return;
+    if (firstSave.current) {
+      firstSave.current = false;
+      return;
+    }
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      api.saveState(state).catch((err) => console.warn("kaydetme", err));
+    }, 450);
+  }, [state]);
+
+  // ---- kullanım -------------------------------------------------------
+  const usageKey = state
+    ? [
+        state.settings.usageRefreshS,
+        state.settings.usageMode,
+        state.settings.usageCommand,
+        state.settings.dailyBudgetTokens,
+        state.settings.projectsDir,
+      ].join("|")
+    : "";
+
+  useEffect(() => {
+    if (!state) return;
+    let alive = true;
+    const settings = state.settings;
+    const refresh = async () => {
+      try {
+        const snapshot = await api.usageSnapshot(settings);
+        if (alive) setUsage(snapshot);
+      } catch (err) {
+        console.warn("kullanım", err);
+      }
+    };
+    refresh();
+    const timer = window.setInterval(refresh, Math.max(5, settings.usageRefreshS) * 1000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usageKey, usageNonce]);
+
+  // ---- tema -----------------------------------------------------------
+  useEffect(() => {
+    if (!state) return;
+    const apply = () => {
+      const theme = state.settings.theme;
+      const resolved =
+        theme === "system"
+          ? window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "light"
+            : "dark"
+          : theme;
+      document.documentElement.dataset.theme = resolved;
+    };
+    apply();
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [state?.settings.theme]);
+
+  // ---- kısayollar -----------------------------------------------------
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const meta = event.ctrlKey || event.metaKey;
+      if (meta && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        setModal("new");
+      }
+      if (meta && event.key === ",") {
+        event.preventDefault();
+        setModal("settings");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // ---- eylemler -------------------------------------------------------
+  const allSessions = state?.sessions ?? [];
+  const pages = state?.pages ?? [];
+  const settings = state?.settings;
+  const activePage = state?.activePage || pages[0]?.id || "";
+  const sessions = useMemo(
+    () => allSessions.filter((session) => session.page === activePage),
+    [allSessions, activePage],
+  );
+
+  const pageCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const session of allSessions) {
+      counts[session.page] = (counts[session.page] ?? 0) + 1;
+    }
+    return counts;
+  }, [allSessions]);
+
+  // ---- ok tuşlarıyla kartlar arasında gezinme -------------------------
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      // Metin alanlarında oklar imleci taşır; gezinmeye karışmayalım.
+      if (
+        target &&
+        (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return;
+      }
+      // Açık bir pencere varken panodaki gezinme devre dışı.
+      if (modal || chatId || deleteTarget || updateOpen || approvals.length > 0) return;
+
+      const direction: ArrowDirection | null =
+        event.key === "ArrowLeft"
+          ? "left"
+          : event.key === "ArrowRight"
+            ? "right"
+            : event.key === "ArrowUp"
+              ? "up"
+              : event.key === "ArrowDown"
+                ? "down"
+                : null;
+
+      if (direction) {
+        if (sessions.length === 0) return;
+        event.preventDefault();
+        setSelectedId((current) => {
+          const hasAnchor =
+            current != null && sessions.some((session) => session.id === current);
+          if (!hasAnchor) {
+            const first = firstInReadingOrder(sessions);
+            return first ? first.id : null;
+          }
+          const next = neighborInDirection(sessions, current as string, direction);
+          return next ? next.id : current;
+        });
+        return;
+      }
+
+      if (event.key === "Escape") {
+        setSelectedId(null);
+        return;
+      }
+
+      if (
+        event.key === "Enter" &&
+        selectedId != null &&
+        !target?.closest("button, a") &&
+        sessions.some((session) => session.id === selectedId)
+      ) {
+        event.preventDefault();
+        setChatId(selectedId);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [approvals.length, chatId, deleteTarget, modal, selectedId, sessions, updateOpen]);
+
+  // Seçili kart sayfada yoksa (silindi, sayfa değişti) seçimi bırak.
+  useEffect(() => {
+    if (selectedId && !sessions.some((session) => session.id === selectedId)) {
+      setSelectedId(null);
+    }
+  }, [selectedId, sessions]);
+
+  // Seçim okla taşındığında kartı görünür alana getir.
+  useEffect(() => {
+    if (!selectedId) return;
+    const el = document.querySelector<HTMLElement>(
+      `[data-session-id="${CSS.escape(selectedId)}"]`,
+    );
+    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selectedId]);
+
+  const setActivePage = (id: string) => {
+    setState((prev) => (prev ? { ...prev, activePage: id } : prev));
+    mainRef.current?.scrollTo({ top: 0, left: 0 });
+  };
+
+  const addPage = () => {
+    const page: BoardPage = {
+      id: newPageId(),
+      name: nextPageName(pages.map((item) => item.name)),
+      theme: nextPageTheme(pages),
+      createdAt: now(),
+    };
+    setState((prev) => (prev ? { ...prev, pages: [...prev.pages, page], activePage: page.id } : prev));
+    mainRef.current?.scrollTo({ top: 0, left: 0 });
+    showToast(`${page.name} eklendi`);
+  };
+
+  const renamePage = (id: string, name: string) => {
+    const value = name.trim();
+    if (!value) return;
+    setState((prev) =>
+      prev
+        ? { ...prev, pages: prev.pages.map((page) => (page.id === id ? { ...page, name: value } : page)) }
+        : prev,
+    );
+  };
+
+  const setPageTheme = (id: string, theme: PageTheme) => {
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            pages: prev.pages.map((page) => (page.id === id ? { ...page, theme } : page)),
+          }
+        : prev,
+    );
+  };
+
+  /** Kartı başka bir sayfaya taşır (sağ tık menüsünden). */
+  const moveSessionToPage = (session: Session, pageId: string) => {
+    if (pageId === session.page) return;
+    const target = stateRef.current?.pages.find((page) => page.id === pageId);
+    setState((prev) => {
+      if (!prev) return prev;
+      const siblings = prev.sessions.filter(
+        (item) => item.page === pageId && item.id !== session.id,
+      );
+      const spot = findFreeSpot(siblings, session.w, session.h);
+      return {
+        ...prev,
+        sessions: prev.sessions.map((item) =>
+          item.id === session.id ? { ...item, page: pageId, x: spot.x, y: spot.y } : item,
+        ),
+      };
+    });
+    showToast(target ? `${session.name} → ${target.name}` : "Kart taşındı");
+  };
+
+  const deletePage = (id: string) => {
+    if (!state) return;
+    if (pages.length <= 1) {
+      showToast("En az bir sayfa kalmalı");
+      return;
+    }
+    const count = pageCounts[id] ?? 0;
+    if (count > 0) {
+      showToast(`Bu sayfada ${count} kart var; önce kartları kaldır`);
+      return;
+    }
+    const index = pages.findIndex((page) => page.id === id);
+    const next = pages[index + 1] || pages[index - 1];
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            pages: prev.pages.filter((page) => page.id !== id),
+            activePage: prev.activePage === id && next ? next.id : prev.activePage,
+          }
+        : prev,
+    );
+    showToast("Sayfa silindi");
+  };
+
+  /** Aktif sayfadaki kartları nizami ızgara düzenine dizer. */
+  const tidyPage = () => {
+    const current = stateRef.current;
+    if (!current) return;
+    const page = current.activePage || current.pages[0]?.id || "";
+    const step = current.settings.snap > 1 ? current.settings.snap : GRID_STEP;
+    const onPage = current.sessions.filter((session) => session.page === page);
+    if (onPage.length === 0) return;
+    const width = mainRef.current?.clientWidth || window.innerWidth || 1480;
+    const tidied = tidyLayout(onPage, width, step, CANVAS_PAD, CARD_GAP);
+    const byId = new Map<string, Session>(tidied.map((session) => [session.id, session]));
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            sessions: prev.sessions.map((session) => byId.get(session.id) ?? session),
+          }
+        : prev,
+    );
+    showToast("Kartlar hizalandı");
+  };
+
+  const addSession = useCallback((session: Session) => {
+    setState((prev) => (prev ? { ...prev, sessions: [...prev.sessions, session] } : prev));
+  }, []);
+
+  const createSession = (data: NewSessionData) => {
+    if (!state) return;
+    const spot = findFreeSpot(sessions, CARD_W, CARD_H);
+    const session: Session = {
+      id: uid(),
+      name: data.name,
+      cwd: data.cwd || state.settings.defaultCwd || "",
+      model: data.model,
+      permissionMode: data.permissionMode,
+      accent: data.accent,
+      page: activePage,
+      x: spot.x,
+      y: spot.y,
+      w: CARD_W,
+      h: CARD_H,
+      createdAt: now(),
+      lastActivity: now(),
+      status: "idle",
+      started: false,
+      unread: 0,
+      lastPreview: "",
+      lastRole: "",
+      outputs: 0,
+      pinned: false,
+    };
+    addSession(session);
+    setModal(null);
+    setChatId(session.id);
+    if (data.firstMessage.trim()) {
+      setPendingFirst((prev) => ({ ...prev, [session.id]: data.firstMessage }));
+    }
+  };
+
+  const sendMessage = useCallback(
+    async (session: Session, text: string) => {
+      const current = stateRef.current;
+      if (!current) return;
+      setRunning((prev) => new Set(prev).add(session.id));
+      updateSession(session.id, (item) => ({
+        ...item,
+        status: "running",
+        started: true,
+        lastPreview: text,
+        lastRole: "user",
+        lastActivity: now(),
+      }));
+      try {
+        await api.sendMessage(session, text, current.settings);
+      } catch (err) {
+        setRunning((prev) => {
+          const next = new Set(prev);
+          next.delete(session.id);
+          return next;
+        });
+        updateSession(session.id, (item) => ({
+          ...item,
+          status: "error",
+          lastPreview: String(err),
+        }));
+        showToast(`Gönderilemedi: ${String(err)}`);
+      }
+    },
+    [showToast, updateSession],
+  );
+
+  /** Ana sayfadaki alt kutudan yeni bir oturum başlatır. */
+  const quickStart = useCallback(
+    (text: string, model: string, cwd: string) => {
+      const current = stateRef.current;
+      if (!current) return;
+      const page = current.activePage || current.pages[0]?.id || "";
+      const onPage = current.sessions.filter((session) => session.page === page);
+      const spot = findFreeSpot(onPage, CARD_W, CARD_H);
+      const accents = ["violet", "cyan", "emerald", "amber", "rose"] as const;
+      const session: Session = {
+        id: uid(),
+        name: shorten(text.replace(/\s+/g, " ").trim(), 46) || "Yeni oturum",
+        cwd: cwd || current.settings.defaultCwd || "",
+        model,
+        permissionMode: current.settings.defaultPermissionMode,
+        accent: accents[onPage.length % accents.length],
+        page,
+        x: spot.x,
+        y: spot.y,
+        w: CARD_W,
+        h: CARD_H,
+        createdAt: now(),
+        lastActivity: now(),
+        status: "idle",
+        started: false,
+        unread: 0,
+        lastPreview: "",
+        lastRole: "",
+        outputs: 0,
+        pinned: false,
+      };
+      addSession(session);
+      void sendMessage(session, text);
+    },
+    [addSession, sendMessage],
+  );
+
+  /** Onay ekranındaki kararı çalışan Claude sürecine iletir. */
+  const decidePermission = useCallback(
+    async (request: PermissionRequest, decision: PermissionDecision, message?: string) => {
+      setApprovals((prev) => prev.filter((item) => item.requestId !== request.requestId));
+      try {
+        await api.respondPermission(request.sessionId, request.requestId, decision, message);
+      } catch (err) {
+        showToast(`Onay iletilemedi: ${String(err)}`);
+      }
+    },
+    [showToast],
+  );
+
+  const stopSession = async (id: string) => {
+    try {
+      await api.stopSession(id);
+    } catch (err) {
+      showToast(`Durdurulamadı: ${String(err)}`);
+    }
+  };
+
+  /** Kartı yalnızca panodan kaldırır; transkript diskte kalır. */
+  const removeSession = (session: Session) => {
+    if (running.has(session.id)) {
+      api.stopSession(session.id).catch(() => undefined);
+    }
+    if (chatId === session.id) setChatId(null);
+    if (deleteTarget?.id === session.id) setDeleteTarget(null);
+    setState((prev) =>
+      prev ? { ...prev, sessions: prev.sessions.filter((item) => item.id !== session.id) } : prev,
+    );
+    showToast("Oturum panodan kaldırıldı · geçmiş korundu");
+  };
+
+  /** Kartı kaldırır ve Claude Code transkriptini diskten siler. */
+  const purgeSession = async (session: Session) => {
+    const current = stateRef.current;
+    setDeleteTarget(null);
+    if (running.has(session.id)) {
+      try {
+        await api.stopSession(session.id);
+      } catch {
+        /* süreç zaten kapanmış olabilir */
+      }
+    }
+    removeSession(session);
+    if (!current) return;
+    try {
+      const deleted = await api.deleteTranscript(session.id, session.cwd, current.settings);
+      showToast(
+        deleted
+          ? "Oturum ve geçmişi silindi"
+          : "Kart kaldırıldı · diskte transkript bulunamadı",
+      );
+    } catch (err) {
+      showToast(`Kart kaldırıldı, geçmiş silinemedi: ${String(err)}`);
+    }
+  };
+
+  const duplicateSession = (session: Session) => {
+    const siblings = allSessions.filter((item) => item.page === session.page);
+    const spot = findFreeSpot(siblings, session.w, session.h);
+    const copy: Session = {
+      ...session,
+      id: uid(),
+      name: `${session.name} (kopya)`,
+      x: spot.x,
+      y: spot.y,
+      createdAt: now(),
+      lastActivity: now(),
+      status: "idle",
+      started: false,
+      lastPreview: "",
+      lastRole: "",
+      outputs: 0,
+    };
+    addSession(copy);
+    showToast("Kart kopyalandı");
+  };
+
+  const openTerminal = (session: Session) => {
+    if (!state) return;
+    api
+      .openTerminal(session.cwd, session.id, state.settings)
+      .catch((err) => showToast(`Terminal açılamadı: ${String(err)}`));
+  };
+
+  const openImport = async () => {
+    if (!state) return;
+    setModal("import");
+    setDiscoverLoading(true);
+    try {
+      const found = await api.discoverSessions(state.settings);
+      setDiscovered(found);
+    } catch (err) {
+      showToast(`Oturumlar taranamadı: ${String(err)}`);
+    } finally {
+      setDiscoverLoading(false);
+    }
+  };
+
+  const importSessions = (items: DiscoveredSession[]) => {
+    if (!state) return;
+    const existing = new Set(state.sessions.map((session) => session.id));
+    const fresh = items.filter((item) => !existing.has(item.id));
+    const working = sessions.filter((session) => session.page === activePage);
+    const created: Session[] = [];
+    fresh.forEach((item, index) => {
+      const session = sessionFromDiscovered(item, index, state.settings.defaultPermissionMode);
+      session.page = activePage;
+      const spot = findFreeSpot(working, session.w, session.h);
+      session.x = spot.x;
+      session.y = spot.y;
+      working.push(session);
+      created.push(session);
+    });
+    setState((prev) => (prev ? { ...prev, sessions: [...prev.sessions, ...created] } : prev));
+    setModal(null);
+    showToast(`${created.length} oturum içe aktarıldı`);
+  };
+
+  const saveSettings = (next: Settings) => {
+    setState((prev) => (prev ? { ...prev, settings: next } : prev));
+    setModal(null);
+    showToast("Ayarlar kaydedildi");
+  };
+
+  /** Kart taşıma: tuval sınırları içinde kalır, komşuya binerse en yakın boş yere yapışır. */
+  const moveSession = useCallback((session: Session, x: number, y: number) => {
+    setState((prev) => {
+      if (!prev) return prev;
+      const current = prev.sessions.find((item) => item.id === session.id);
+      if (!current) return prev;
+      const lay = layoutRef.current;
+      const canvas = {
+        width: Math.max(lay.width, viewport.width),
+        height: Math.max(lay.height, viewport.height),
+      };
+      const bounds = cardBounds(canvas, { w: current.w, h: current.h }, CANVAS_PAD);
+      const step = prev.settings.snap > 1 ? prev.settings.snap : GRID_STEP;
+      // Bırakılan noktayı ızgaraya oturt, sonra sınırlar içinde boş yer ara.
+      const aligned = clampRect(
+        {
+          x: snapToGrid(x, step, CANVAS_PAD),
+          y: snapToGrid(y, step, CANVAS_PAD),
+          w: current.w,
+          h: current.h,
+        },
+        bounds,
+      );
+      const siblings = prev.sessions.filter((item) => item.page === current.page);
+      const spot = nearestFreeSpot(siblings, aligned, current.id, CARD_GAP, bounds, step);
+      const final = snapIntoBounds({ ...spot, w: current.w, h: current.h }, bounds, step, CANVAS_PAD);
+      return {
+        ...prev,
+        sessions: prev.sessions.map((item) =>
+          item.id === current.id ? { ...item, x: final.x, y: final.y } : item,
+        ),
+      };
+    });
+  }, [viewport.width, viewport.height]);
+
+  /** Boyutlandırma: komşuya ve tuval kenarına girmeden durur. */
+  const resizeSession = useCallback((session: Session, w: number, h: number) => {
+    setState((prev) => {
+      if (!prev) return prev;
+      const current = prev.sessions.find((item) => item.id === session.id);
+      if (!current) return prev;
+      const siblings = prev.sessions.filter((item) => item.page === current.page);
+      const limits = resizeLimits(current, siblings);
+      const lay = layoutRef.current;
+      const bounds = cardBounds(
+        {
+          width: Math.max(lay.width, viewport.width),
+          height: Math.max(lay.height, viewport.height),
+        },
+        { w: 0, h: 0 },
+        CANVAS_PAD,
+      );
+      const edgeW = Math.max(MIN_W, bounds.maxX - current.x);
+      const edgeH = Math.max(MIN_H, bounds.maxY - current.y);
+      const width = Math.max(MIN_W, Math.min(w, limits.maxW, edgeW));
+      const height = Math.max(MIN_H, Math.min(h, limits.maxH, edgeH));
+      return {
+        ...prev,
+        sessions: prev.sessions.map((item) =>
+          item.id === current.id ? { ...item, w: width, h: height } : item,
+        ),
+      };
+    });
+  }, [viewport.width, viewport.height]);
+
+  // ---- türetilen değerler ---------------------------------------------
+  const layout = useMemo(() => pageLayout(sessions, viewport, CANVAS_PAD), [sessions, viewport]);
+
+  // Sürükleme/boyutlandırma sınırları için güncel tuval bilgisi.
+  layoutRef.current = { width: layout.width, height: layout.height };
+
+  const chatSession = allSessions.find((session) => session.id === chatId) || null;
+  const currentPage = pages.find((page) => page.id === activePage) || pages[0];
+
+  if (!booted || !state || !settings) {
+    return (
+      <div className="boot">
+        <img src="/logo.svg" alt="" className="boot-logo" />
+        <div className="boot-title">Dot Orkestraci Robot</div>
+        <div className="spinner" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="app">
+      <TopBar
+        usage={usage}
+        onNew={() => setModal("new")}
+        onSettings={() => setModal("settings")}
+        onUpdate={() => setUpdateOpen(true)}
+        updateAvailable={updateAvailable}
+      />
+
+      <PageBar
+        pages={pages}
+        activePage={activePage}
+        counts={pageCounts}
+        onSelect={setActivePage}
+        onAdd={addPage}
+        onRename={renamePage}
+        onTheme={setPageTheme}
+        onDelete={deletePage}
+        onNewSession={() => setModal("new")}
+        onTidy={tidyPage}
+      />
+
+      <main className="main" ref={mainRef}>
+
+        <div
+          className={`canvas theme-${currentPage?.theme ?? "violet"} ${
+            settings.showGrid ? "grid" : ""
+          }`}
+          style={{
+            width: layout.width,
+            height: layout.height,
+            backgroundSize: `${Math.max(4, settings.snap)}px ${Math.max(4, settings.snap)}px`,
+            backgroundPosition: `${CANVAS_PAD}px ${CANVAS_PAD}px`,
+          }}
+          onPointerDown={(event) => {
+            // Boş tuval tıklaması seçimi bırakır.
+            if (event.target === event.currentTarget) setSelectedId(null);
+          }}
+        >
+          {sessions.map((session) => {
+              const limits = resizeLimits(session, sessions);
+              const frame = cardBounds(
+                { width: layout.width, height: layout.height },
+                { w: session.w, h: session.h },
+                CANVAS_PAD,
+              );
+              return (
+                <SessionCard
+                  key={session.id}
+                  session={session}
+                  running={running.has(session.id)}
+                  selected={selectedId === session.id}
+                  onSelect={() => setSelectedId(session.id)}
+                  snap={settings.snap}
+                  step={settings.snap}
+                  minX={frame.minX}
+                  minY={frame.minY}
+                  maxX={frame.maxX}
+                  maxY={frame.maxY}
+                  onOpen={() => setChatId(session.id)}
+                  onMove={(x, y) => moveSession(session, x, y)}
+                  onResize={(w, h) => resizeSession(session, w, h)}
+                  maxW={limits.maxW}
+                  maxH={limits.maxH}
+                  onRename={(name) => updateSession(session.id, { name })}
+                  onDuplicate={() => duplicateSession(session)}
+                  onRemove={() => removeSession(session)}
+                  onDelete={() => setDeleteTarget(session)}
+                  onOpenTerminal={() => openTerminal(session)}
+                  pages={pages}
+                  onMoveToPage={(pageId) => moveSessionToPage(session, pageId)}
+                />
+              );
+            })}
+
+          {sessions.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-card">
+                <img src="/logo.svg" alt="" className="empty-logo" />
+                <div className="empty-title">Bu sayfa henüz boş</div>
+                <div className="empty-sub">
+                  Bir çalışma klasörü seçip ilk Claude Code oturumunu başlat ya da mevcut
+                  oturumlarını içe aktar.
+                </div>
+                <div className="empty-actions">
+                  <button className="primary-btn" onClick={() => setModal("new")}>
+                    <IconPlus size={15} />
+                    Yeni oturum
+                  </button>
+                  <button className="secondary-btn" onClick={openImport}>
+                    <IconImport size={15} />
+                    Mevcut oturumları içe aktar
+                  </button>
+                </div>
+                <div className="empty-hint">
+                  <IconSpark size={13} />
+                  Kartlar sürüklenir, köşesinden boyutlandırılır; çift tıklayınca sohbet açılır.
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </main>
+
+      <QuickComposer settings={settings} onStart={quickStart} />
+
+      <footer className="footer">
+        <div className="footer-left">
+          <span className="hint">Sürükle · Boyutlandır · Çift tıkla aç · Oklarla gez</span>
+          <span className="hint-sep">•</span>
+          <span className="hint">
+            {pages.findIndex((page) => page.id === activePage) + 1}/{pages.length} sayfa
+          </span>
+          <span className="hint-sep">•</span>
+          <span className="hint">{fmtInt(sessions.length)} oturum</span>
+          <span className="hint-sep">•</span>
+          <span className="hint">{fmtInt(running.size)} çalışıyor</span>
+        </div>
+        <div className="footer-right">
+          {!IS_TAURI ? <span className="demo-badge">DEMO · tarayıcı önizlemesi</span> : null}
+          <button className="ghost-btn" onClick={openImport}>
+            <IconImport size={13} />
+            İçe aktar
+          </button>
+          <span className="hint">
+            {usage ? `bugün ${fmtTokens(usage.todayTokens)} token · ${fmtInt(usage.todayOutputs)} yanıt` : ""}
+          </span>
+        </div>
+      </footer>
+
+      {chatSession ? (
+        <ChatDialog
+          key={chatSession.id}
+          session={chatSession}
+          settings={settings}
+          running={running.has(chatSession.id)}
+          initialMessage={pendingFirst[chatSession.id]}
+          onClose={() => {
+            setChatId(null);
+            setPendingFirst((prev) => {
+              if (!(chatSession.id in prev)) return prev;
+              const next = { ...prev };
+              delete next[chatSession.id];
+              return next;
+            });
+          }}
+          onSend={(text) => sendMessage(chatSession, text)}
+          onStop={() => stopSession(chatSession.id)}
+          onOpenTerminal={() => openTerminal(chatSession)}
+          onModelChange={(model) => updateSession(chatSession.id, { model })}
+          onDelete={() => setDeleteTarget(chatSession)}
+        />
+      ) : null}
+
+      {approvals.length ? (
+        (() => {
+          const request = approvals[0];
+          const target = allSessions.find((session) => session.id === request.sessionId);
+          return (
+            <PermissionDialog
+              key={request.requestId}
+              request={request}
+              session={target}
+              queued={approvals.length - 1}
+              onDecide={(decision, message) => void decidePermission(request, decision, message)}
+            />
+          );
+        })()
+      ) : null}
+
+      {deleteTarget ? (
+        <DeleteSessionDialog
+          session={deleteTarget}
+          running={running.has(deleteTarget.id)}
+          onClose={() => setDeleteTarget(null)}
+          onRemove={() => removeSession(deleteTarget)}
+          onDeleteAll={() => void purgeSession(deleteTarget)}
+        />
+      ) : null}
+
+      {modal === "new" ? (
+        <NewSessionDialog
+          settings={settings}
+          sessionCount={sessions.length}
+          onClose={() => setModal(null)}
+          onCreate={createSession}
+        />
+      ) : null}
+
+      {modal === "settings" ? (
+        <SettingsDialog
+          settings={settings}
+          onClose={() => setModal(null)}
+          onSave={saveSettings}
+        />
+      ) : null}
+
+      {modal === "import" ? (
+        <ImportDialog
+          settings={settings}
+          existingIds={new Set(sessions.map((session) => session.id))}
+          discovered={discovered}
+          loading={discoverLoading}
+          onClose={() => setModal(null)}
+          onImport={importSessions}
+        />
+      ) : null}
+
+      {updateOpen ? (
+        <UpdateDialog
+          settings={settings}
+          version={appVersion}
+          onClose={() => setUpdateOpen(false)}
+          onChecked={(check) => setUpdateAvailable(Boolean(check.available))}
+          onOpenSettings={() => setModal("settings")}
+        />
+      ) : null}
+
+      {toast ? <div className="toast">{toast}</div> : null}
+    </div>
+  );
+}

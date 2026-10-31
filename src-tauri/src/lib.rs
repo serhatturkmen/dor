@@ -1,0 +1,70 @@
+mod claude;
+mod commands;
+mod model;
+mod store;
+mod update;
+mod usage;
+
+use std::collections::HashMap;
+use std::process::{Child, ChildStdin};
+use std::sync::{Arc, Mutex};
+
+use serde_json::Value;
+
+/// Ekranda onay bekleyen bir araç izni.
+pub struct PendingPermission {
+    /// Aracın önerdiği girdi; onaylanırsa olduğu gibi geri gönderilir.
+    pub input: Value,
+    /// "Her zaman izin ver" seçeneği için CLI'nin önerdiği kalıcı izinler.
+    pub suggestions: Vec<Value>,
+}
+
+/// Çalışan bir `claude` süreci; onay yanıtları için açık stdin tutar.
+pub struct Runner {
+    pub child: Child,
+    pub stdin: Option<ChildStdin>,
+    pub pending: HashMap<String, PendingPermission>,
+}
+
+pub type Runners = Arc<Mutex<HashMap<String, Arc<Mutex<Runner>>>>>;
+
+pub struct AppState {
+    pub runners: Runners,
+    pub usage: usage::UsageCache,
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(AppState {
+            runners: claude::empty_runners(),
+            usage: usage::new_cache(),
+        })
+        .setup(|_app| {
+            let _ = std::fs::create_dir_all(store::config_dir());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::load_state,
+            commands::save_state,
+            commands::send_message,
+            commands::respond_permission,
+            commands::stop_session,
+            commands::running_sessions,
+            commands::load_history,
+            commands::discover_sessions,
+            commands::usage_snapshot,
+            commands::resolve_claude,
+            commands::claude_version,
+            commands::open_terminal,
+            commands::delete_session_transcript,
+            commands::app_version,
+            commands::update_check,
+            commands::update_install,
+            commands::update_git_pull,
+        ])
+        .run(tauri::generate_context!())
+        .expect("Dot Orkestraci başlatılamadı");
+}

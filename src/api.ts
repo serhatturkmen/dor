@@ -1,0 +1,342 @@
+import { invoke } from "@tauri-apps/api/core";
+
+import {
+  demoDiscovered,
+  demoHistory,
+  demoState,
+  demoUsage,
+  respondDemoPermission,
+  startDemoRun,
+} from "./mock";
+import type {
+  DiscoveredSession,
+  Message,
+  PermissionDecision,
+  Persisted,
+  RunnerEvent,
+  Session,
+  Settings,
+  UpdateCheck,
+  UsageSnapshot,
+} from "./types";
+
+export const APP_VERSION = "1.0.0";
+
+/**
+ * Uygulama Tauri kabuğu içinde mi çalışıyor?
+ * Tarayıcıda (vite dev / önizleme) false olur ve demo verisiyle çalışır.
+ */
+export const IS_TAURI =
+  typeof window !== "undefined" &&
+  "__TAURI_INTERNALS__" in (window as unknown as Record<string, unknown>);
+
+const DEMO_KEY = "dot-orkestraci.demo.state";
+
+function demoLoad(): Persisted {
+  try {
+    const raw = window.localStorage.getItem(DEMO_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Persisted;
+      if (parsed && parsed.settings && Array.isArray(parsed.sessions)) return parsed;
+    }
+  } catch {
+    /* bozuk demo durumu yok say */
+  }
+  return demoState();
+}
+
+export const api = {
+  loadState: async (): Promise<Persisted> => {
+    if (!IS_TAURI) return demoLoad();
+    return invoke<Persisted>("load_state");
+  },
+
+  saveState: async (state: Persisted): Promise<void> => {
+    if (!IS_TAURI) {
+      try {
+        window.localStorage.setItem(DEMO_KEY, JSON.stringify(state));
+      } catch {
+        /* kota dolu olabilir */
+      }
+      return;
+    }
+    return invoke<void>("save_state", { state });
+  },
+
+  sendMessage: async (session: Session, prompt: string, settings: Settings): Promise<void> => {
+    if (!IS_TAURI) {
+      startDemoRun(session.id, prompt, dispatchRunnerEvent);
+      return;
+    }
+    return invoke<void>("send_message", { session, prompt, settings });
+  },
+
+  respondPermission: async (
+    sessionId: string,
+    requestId: string,
+    decision: PermissionDecision,
+    message?: string,
+  ): Promise<void> => {
+    if (!IS_TAURI) {
+      respondDemoPermission(requestId, decision, message);
+      return;
+    }
+    return invoke<void>("respond_permission", {
+      sessionId,
+      requestId,
+      decision,
+      message: message ?? null,
+    });
+  },
+
+  stopSession: async (sessionId: string): Promise<boolean> => {
+    if (!IS_TAURI) {
+      dispatchRunnerEvent({ sessionId, kind: "exit", code: 0 });
+      return true;
+    }
+    return invoke<boolean>("stop_session", { sessionId });
+  },
+
+  runningSessions: async (): Promise<string[]> => {
+    if (!IS_TAURI) return [];
+    return invoke<string[]>("running_sessions");
+  },
+
+  loadHistory: async (
+    sessionId: string,
+    cwd: string,
+    settings: Settings,
+  ): Promise<Message[]> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 220));
+      return demoHistory(sessionId);
+    }
+    return invoke<Message[]>("load_history", { sessionId, cwd, settings });
+  },
+
+  discoverSessions: async (settings: Settings): Promise<DiscoveredSession[]> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 320));
+      return demoDiscovered();
+    }
+    return invoke<DiscoveredSession[]>("discover_sessions", { settings });
+  },
+
+  usageSnapshot: async (settings: Settings): Promise<UsageSnapshot> => {
+    if (!IS_TAURI) return demoUsage();
+    return invoke<UsageSnapshot>("usage_snapshot", { settings });
+  },
+
+  resolveClaude: async (settings: Settings): Promise<string> => {
+    if (!IS_TAURI) return "/demo/claude (tarayıcı önizlemesi)";
+    return invoke<string>("resolve_claude", { settings });
+  },
+
+  claudeVersion: async (settings: Settings): Promise<string> => {
+    if (!IS_TAURI) return "demo · 2.1.312";
+    return invoke<string>("claude_version", { settings });
+  },
+
+  openTerminal: async (cwd: string, sessionId: string, settings: Settings): Promise<void> => {
+    if (!IS_TAURI) return;
+    return invoke<void>("open_terminal", { cwd, sessionId, settings });
+  },
+
+  deleteTranscript: async (sessionId: string, cwd: string, settings: Settings): Promise<boolean> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 200));
+      return true;
+    }
+    return invoke<boolean>("delete_session_transcript", { sessionId, cwd, settings });
+  },
+
+  appVersion: async (): Promise<string> => {
+    if (!IS_TAURI) return APP_VERSION;
+    return invoke<string>("app_version");
+  },
+
+  updateCheck: async (settings: Settings): Promise<UpdateCheck> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+      return demoCheck(settings);
+    }
+    return invoke<UpdateCheck>("update_check", { settings });
+  },
+
+  updateInstall: async (settings: Settings, source: string): Promise<string> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 900));
+      return "Demo: paket kuruldu sayılır. Gerçek kurulum için uygulamayı Tauri kabuğunda çalıştır.";
+    }
+    return invoke<string>("update_install", { settings, source });
+  },
+
+  updateGitPull: async (settings: Settings): Promise<string> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 700));
+      return "Demo: depo güncellendi sayılır (a1b2c3d → d4e5f6a).";
+    }
+    return invoke<string>("update_git_pull", { settings });
+  },
+};
+
+/** Tarayıcı önizlemesi için sahte güncelleme yanıtı. */
+function demoCheck(settings: Settings): UpdateCheck {
+  const base: UpdateCheck = {
+    mode: settings.updateMode,
+    currentVersion: APP_VERSION,
+    latestVersion: APP_VERSION,
+    available: false,
+    notes: "",
+    downloadUrl: "",
+    published: "",
+    error: "",
+    checkedAt: Date.now(),
+  };
+
+  if (settings.updateMode === "off") {
+    return { ...base, error: "Güncelleme kaynağı kapalı (Ayarlar → Güncelleme)" };
+  }
+
+  if (settings.updateMode === "git") {
+    return {
+      ...base,
+      latestVersion: "1.1.0",
+      available: true,
+      notes: "origin/main dalında 3 yeni commit var (demo)",
+      git: {
+        repo: true,
+        dir: settings.updateGitDir || "/home/sturkmen/Masaüstü/projects/dor",
+        branch: settings.updateGitBranch || "main",
+        commit: "a1b2c3d",
+        behind: 3,
+        ahead: 0,
+        dirty: false,
+        error: "",
+      },
+    };
+  }
+
+  if (!settings.updateManifestUrl.trim()) {
+    return { ...base, error: "Manifest adresi tanımlı değil (Ayarlar → Güncelleme)" };
+  }
+
+  return {
+    ...base,
+    latestVersion: "1.1.0",
+    available: true,
+    notes: "Demo manifest: yeni sürüm hazır.",
+    downloadUrl: "https://example.invalid/dot-orkestraci-1.1.0.deb",
+    published: new Date().toISOString().slice(0, 10),
+  };
+}
+
+// ---------------------------------------------------------------------------
+//  Çalıştırıcı olay veriyolu
+// ---------------------------------------------------------------------------
+type Handler = (event: RunnerEvent) => void;
+const handlers = new Set<Handler>();
+
+export function onRunnerEvent(handler: Handler): () => void {
+  handlers.add(handler);
+  return () => {
+    handlers.delete(handler);
+  };
+}
+
+export function dispatchRunnerEvent(event: RunnerEvent): void {
+  handlers.forEach((handler) => {
+    try {
+      handler(event);
+    } catch (err) {
+      console.error("runner handler", err);
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+//  Biçimlendirme
+// ---------------------------------------------------------------------------
+export function now(): number {
+  return Date.now() / 1000;
+}
+
+export function uid(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function fmtTokens(value: number): string {
+  const n = Number(value || 0);
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return `${Math.round(n)}`;
+}
+
+export function fmtInt(value: number): string {
+  return new Intl.NumberFormat("tr-TR").format(Math.round(Number(value) || 0));
+}
+
+export function fmtClock(date: Date): string {
+  return date.toLocaleTimeString("tr-TR", { hour12: false });
+}
+
+export function fmtDate(date: Date): string {
+  const text = date.toLocaleDateString("tr-TR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    weekday: "long",
+  });
+  return text.replace(",", " ·");
+}
+
+export function fmtRelative(ts: number): string {
+  if (!ts) return "—";
+  const delta = Math.max(0, now() - ts);
+  if (delta < 45) return "şimdi";
+  if (delta < 3600) return `${Math.floor(delta / 60)} dk önce`;
+  if (delta < 86400) return `${Math.floor(delta / 3600)} sa önce`;
+  if (delta < 86400 * 7) return `${Math.floor(delta / 86400)} gün önce`;
+  return new Date(ts * 1000).toLocaleDateString("tr-TR");
+}
+
+export function shorten(text: string, limit = 140): string {
+  const clean = (text || "").replace(/\s+/g, " ").trim();
+  if (clean.length <= limit) return clean;
+  return `${clean.slice(0, limit - 1).trimEnd()}…`;
+}
+
+export function basename(path: string): string {
+  if (!path) return "—";
+  const parts = path.replace(/\/+$/, "").split("/");
+  return parts[parts.length - 1] || path;
+}
+
+export const ACCENTS = ["violet", "cyan", "emerald", "amber", "rose"] as const;
+
+export const PERMISSION_MODES = [
+  { value: "acceptEdits", label: "acceptEdits · düzenlemeleri kabul et" },
+  { value: "auto", label: "auto · otomatik" },
+  { value: "plan", label: "plan · yalnızca planla" },
+  { value: "dontAsk", label: "dontAsk · sormadan ilerle" },
+  { value: "manual", label: "manual · elle onay" },
+  { value: "bypassPermissions", label: "bypassPermissions · tüm izinleri atla" },
+];
+
+export function accentColor(accent: string): string {
+  const map: Record<string, string> = {
+    violet: "#8b5cf6",
+    cyan: "#22d3ee",
+    emerald: "#34d399",
+    amber: "#fbbf24",
+    rose: "#fb7185",
+  };
+  return map[accent] || map.violet;
+}
