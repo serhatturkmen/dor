@@ -529,3 +529,59 @@ export function resizeLimits(
     maxH: Math.max(session.h, Math.min(maxH, 4000)),
   };
 }
+
+/** Şirket portalındaki 5 ekip kutusunun sabit yerleşimi. */
+export type CompanyRole = "ceo" | "po" | "dev" | "reviewer" | "tester";
+
+export type CompanyRects = Record<CompanyRole, Rect>;
+
+/**
+ * Şirket portalı kartlarını ekrana sığdırır. Kullanıcı bu kartları
+ * taşıyamaz/boyutlandıramaz; yerleşim yalnızca pencere boyutuna göre değişir.
+ *
+ * 3 sütun: CEO iki sütun, PO sağ üst; alt sırada yazılım, review, test.
+ * 2 sütun: CEO tam genişlik; PO+dev, review+test.
+ * 1 sütun: alt alta beş kart.
+ */
+export function companyLayout(
+  viewport: { width: number; height: number },
+  pad = CARD_MARGIN,
+  gap = CARD_GAP,
+): CompanyRects {
+  const width = Math.max(320, viewport.width || 1480);
+  const height = Math.max(320, viewport.height || 800);
+  const innerW = Math.max(240, width - pad * 2);
+
+  if (innerW >= 3 * 320 + gap * 2) {
+    const colW = (innerW - gap * 2) / 3;
+    const rowH = Math.max(196, (height - pad * 2 - gap) / 2);
+    return {
+      ceo: { x: pad, y: pad, w: colW * 2 + gap, h: rowH },
+      po: { x: pad + (colW + gap) * 2, y: pad, w: colW, h: rowH },
+      dev: { x: pad, y: pad + rowH + gap, w: colW, h: rowH },
+      reviewer: { x: pad + colW + gap, y: pad + rowH + gap, w: colW, h: rowH },
+      tester: { x: pad + (colW + gap) * 2, y: pad + rowH + gap, w: colW, h: rowH },
+    };
+  }
+
+  if (innerW >= 2 * 320 + gap) {
+    const colW = (innerW - gap) / 2;
+    const rowH = Math.max(184, (height - pad * 2 - gap * 2) / 3);
+    return {
+      ceo: { x: pad, y: pad, w: colW * 2 + gap, h: rowH },
+      po: { x: pad, y: pad + rowH + gap, w: colW, h: rowH },
+      dev: { x: pad + colW + gap, y: pad + rowH + gap, w: colW, h: rowH },
+      reviewer: { x: pad, y: pad + (rowH + gap) * 2, w: colW, h: rowH },
+      tester: { x: pad + colW + gap, y: pad + (rowH + gap) * 2, w: colW, h: rowH },
+    };
+  }
+
+  const rowH = Math.max(184, (height - pad * 2 - gap * 4) / 5);
+  return {
+    ceo: { x: pad, y: pad, w: innerW, h: rowH },
+    po: { x: pad, y: pad + rowH + gap, w: innerW, h: rowH },
+    dev: { x: pad, y: pad + (rowH + gap) * 2, w: innerW, h: rowH },
+    reviewer: { x: pad, y: pad + (rowH + gap) * 3, w: innerW, h: rowH },
+    tester: { x: pad, y: pad + (rowH + gap) * 4, w: innerW, h: rowH },
+  };
+}

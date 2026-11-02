@@ -34,16 +34,32 @@ export function normalizePages(state: Persisted): Persisted {
     pages.length > 0
       ? pages.map((page, index) => ({
           ...page,
+          kind: page.kind === "company" ? "company" : "board",
           theme: THEME_ORDER.includes(page.theme) ? page.theme : THEME_ORDER[index % THEME_ORDER.length],
         }))
-      : [{ id: newPageId(), name: "Sayfa 1", theme: "violet", createdAt: Date.now() / 1000 }];
+      : [
+          {
+            id: newPageId(),
+            name: "Sayfa 1",
+            theme: "violet",
+            kind: "board",
+            createdAt: Date.now() / 1000,
+          },
+        ];
 
   const ids = new Set(list.map((page) => page.id));
   const fallback = list[0].id;
 
-  const sessions = (Array.isArray(state.sessions) ? state.sessions : []).map((session) =>
-    ids.has(session.page) ? session : { ...session, page: fallback },
-  );
+  const sessions = (Array.isArray(state.sessions) ? state.sessions : []).map((session) => {
+    const base = ids.has(session.page) ? session : { ...session, page: fallback };
+    return {
+      ...base,
+      agentRole: typeof base.agentRole === "string" ? base.agentRole : "",
+      locked: Boolean(base.locked),
+      terminal: Boolean(base.terminal),
+      terminalLog: Array.isArray(base.terminalLog) ? base.terminalLog : [],
+    };
+  });
 
   const activePage = ids.has(state.activePage) ? state.activePage : fallback;
 

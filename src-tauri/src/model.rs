@@ -30,6 +30,14 @@ pub struct Session {
     pub last_role: String,
     pub outputs: u32,
     pub pinned: bool,
+    /// Şirket portalı ekibindeki rol (`ceo`, `po`, `dev`, `reviewer`, `tester`).
+    pub agent_role: String,
+    /// Şirket portalı kartları sabittir: taşınamaz, boyutlandırılamaz, silinemez.
+    pub locked: bool,
+    /// Kart bir terminal oturumu mu?
+    pub terminal: bool,
+    /// Terminal kartının kalıcı çıktı geçmişi.
+    pub terminal_log: Vec<String>,
 }
 
 impl Default for Session {
@@ -56,6 +64,10 @@ impl Default for Session {
             last_role: String::new(),
             outputs: 0,
             pinned: false,
+            agent_role: String::new(),
+            locked: false,
+            terminal: false,
+            terminal_log: Vec::new(),
         }
     }
 }
@@ -134,7 +146,21 @@ pub struct BoardPage {
     pub id: String,
     pub name: String,
     pub theme: String,
+    /// `board` (normal pano) veya `company` (şirket portalı).
+    pub kind: String,
     pub created_at: f64,
+}
+
+impl Default for BoardPage {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            theme: "violet".into(),
+            kind: "board".into(),
+            created_at: 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -146,6 +172,10 @@ pub struct Persisted {
     pub active_page: String,
     pub window: WindowGeom,
     pub counters: serde_json::Value,
+    /// Sayfa kimliğine bağlı şirket portalı çalışmaları (frontend yönetir).
+    pub companies: serde_json::Value,
+    /// Eski tek portal kaydı (göç için; frontend yönetir).
+    pub company: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

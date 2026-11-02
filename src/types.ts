@@ -23,6 +23,10 @@ export interface Session {
   lastRole: string;
   outputs: number;
   pinned: boolean;
+  /** Şirket portalı ekibindeki rol (`ceo`, `po`, `dev`, `reviewer`, `tester`). */
+  agentRole: string;
+  /** Şirket portalı kartları sabittir: taşınamaz, boyutlandırılamaz, silinemez. */
+  locked: boolean;
 }
 
 export interface Settings {
@@ -72,7 +76,33 @@ export interface BoardPage {
   id: string;
   name: string;
   theme: PageTheme;
+  /** `board` (normal pano) veya `company` (şirket portalı). */
+  kind: "board" | "company";
   createdAt: number;
+}
+
+export type AgentRole = "ceo" | "po" | "dev" | "reviewer" | "tester";
+export type CompanyStage =
+  | "idle"
+  | "ceo"
+  | "po"
+  | "assign"
+  | "dev"
+  | "review"
+  | "test"
+  | "final"
+  | "done"
+  | "error";
+
+/** Şirket portalındaki otomatik çalışmanın kalıcı durumu. */
+export interface CompanyRun {
+  id: string;
+  idea: string;
+  cwd: string;
+  /** Bu çalışmanın bağlı olduğu şirket portalı sayfası. */
+  page: string;
+  stage: CompanyStage;
+  status: "running" | "done" | "error" | "paused";
   /** Aynı görev için kaçıncı deneme (düzeltme turu). */
   iteration: number;
   maxIterations: number;
@@ -80,6 +110,8 @@ export interface BoardPage {
   taskIndex: number;
   /** Toplam görev sayısı. */
   taskTotal: number;
+  /** PO'nun ürettiği, tek tek uygulanacak görev blokları. */
+  tasks: string[];
   /** Ekranda gösterilen sıradaki görev başlığı. */
   taskTitle: string;
   startedAt: number;
@@ -96,6 +128,10 @@ export interface Persisted {
   activePage: string;
   window: WindowGeom;
   counters: Record<string, number>;
+  /** Her şirket portalı sayfasının kendi çalışması ve kendi ajanları vardır. */
+  companies?: CompanyRun[];
+  /** Eski tek portal kaydı; açılışta `companies` listesine taşınır. */
+  company?: CompanyRun | null;
 }
 
 export interface ToolRef {

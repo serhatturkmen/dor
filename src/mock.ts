@@ -32,6 +32,10 @@ function session(partial: Partial<Session> & { id: string; name: string; cwd: st
     lastRole: "assistant",
     outputs: 0,
     pinned: false,
+    agentRole: "",
+    locked: false,
+    terminal: false,
+    terminalLog: [],
   };
   return { ...base, ...partial };
 }
@@ -139,12 +143,13 @@ export function demoState(): Persisted {
       }),
     ],
     pages: [
-      { id: "p1", name: "Sayfa 1", theme: "violet", createdAt: now() - 86400 },
-      { id: "p2", name: "Sayfa 2", theme: "cyan", createdAt: now() - 3600 },
+      { id: "p1", name: "Sayfa 1", theme: "violet", kind: "board", createdAt: now() - 86400 },
+      { id: "p2", name: "Sayfa 2", theme: "cyan", kind: "board", createdAt: now() - 3600 },
     ],
     activePage: "p1",
     window: { width: 1480, height: 940 },
     counters: {},
+    company: null,
   };
 }
 
@@ -257,6 +262,33 @@ type DemoDecision = (decision: PermissionDecision, message?: string) => void;
 
 const demoPending = new Map<string, DemoDecision>();
 
+/** Tarayıcı demosunda şirket ajanlarının karar işaretlerini taklit eder. */
+const demoCompanyCalls: Record<string, number> = {};
+
+function demoCompanyReply(role: string): string {
+  const count = (demoCompanyCalls[role] = (demoCompanyCalls[role] ?? 0) + 1);
+  switch (role) {
+    case "ceo":
+      return count === 1
+        ? "CEO brifingi hazır: hedef kullanıcı, MVP kapsamı ve riskler docs/00-brief.md dosyasına yazıldı.\n\nKARAR: ONAY"
+        : "Final raporu hazır: çalıştırma adımları, test sonuçları ve deploy notları docs/06-final.md içinde.\n\nDURUM: TAMAM";
+    case "po":
+      return count === 1
+        ? "Rakip analizi ve görev planı tamamlandı. docs/02-tasks.md içinde 3 görev var.\n\nKARAR: ONAY"
+        : "Sıradaki tek görev netleştirildi ve docs/task-current.md dosyasına yazıldı.\n\nKARAR: ONAY";
+    case "dev":
+      return "Tüm görevler uygulandı, unit testler yazıldı ve çalıştırıldı. 18 test geçiyor.\n\nDURUM: BASARILI";
+    case "reviewer":
+      return count === 1
+        ? "İnceleme: hata yönetiminde iki eksik bulundu, düzeltme için yazılım ekibine gönderildi.\n\nKARAR: DUZELTME"
+        : "İnceleme temiz: güvenlik, test kapsamı ve kabul kriterleri tamam.\n\nKARAR: ONAY";
+    case "tester":
+      return "Arayüz ve API testleri çalıştırıldı; 12 senaryonun tamamı geçti.\n\nKARAR: BASARILI";
+    default:
+      return "Tamamlandı.\n\nKARAR: ONAY";
+  }
+}
+
 /** Tarayıcı önizlemesinde onay ekranındaki kararı bekleyen akışa iletir. */
 export function respondDemoPermission(
   requestId: string,
@@ -273,6 +305,9 @@ export function startDemoRun(sessionId: string, prompt: string, emit: (event: Ru
   emit({ sessionId, kind: "started" });
   emit({ sessionId, kind: "init", model: "claude-opus-5-5" });
   emit({ sessionId, kind: "tool", name: "Read", detail: "src/auth/middleware.ts" });
+
+  const companyRole = prompt.match(/\[DOT-COMPANY:([a-z]+)\]/)?.[1] || "";
+  const reply = companyRole ? demoCompanyReply(companyRole) : DEMO_REPLY;
 
   const endWith = (text: string) => {
     emit({ sessionId, kind: "assistant", text, tools: [] });

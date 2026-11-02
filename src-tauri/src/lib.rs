@@ -1,5 +1,6 @@
 mod claude;
 mod commands;
+mod company;
 mod model;
 mod store;
 mod update;
@@ -60,6 +61,8 @@ pub fn run() {
             commands::claude_version,
             commands::open_terminal,
             commands::delete_session_transcript,
+            commands::company_prepare,
+            commands::company_read_file,
             commands::app_version,
             commands::update_check,
             commands::update_git_pull,

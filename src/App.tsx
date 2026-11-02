@@ -15,6 +15,7 @@ import {
 import type {
   AgentRole,
   BoardPage,
+  CompanyRun,
   PageTheme,
   DiscoveredSession,
   PermissionDecision,
@@ -26,6 +27,7 @@ import type {
   UsageSnapshot,
 } from "./types";
 import { ChatDialog } from "./components/ChatDialog";
+import { CompanyBar } from "./components/CompanyBar";
 import { PermissionDialog } from "./components/PermissionDialog";
 import { DeleteSessionDialog } from "./components/DeleteSessionDialog";
 import { ImportDialog } from "./components/ImportDialog";
@@ -60,14 +62,22 @@ import {
   snapIntoBounds,
   tidyLayout,
   snapToGrid,
+  companyLayout,
+  type CompanyRole,
 } from "./layout";
 import { newPageId, nextPageName, nextPageTheme, normalizePages } from "./pages";
 import {
   COMPANY_ROLE_ORDER,
   ROLE_META,
   STAGE_ROLE,
+  buildCompanyPrompt,
+  companyAgentSession,
+  createCompanyRun,
+  nextCompanyState,
   parseTasks,
   parseVerdict,
+  portalPageName,
+} from "./company";
 
 /** Tuval kenarında bırakılacak dış boşluk (~1 cm). */
 const CANVAS_PAD = CARD_MARGIN;
@@ -98,7 +108,35 @@ function sessionFromDiscovered(
     lastRole: "",
     outputs: item.outputs,
     pinned: false,
+    agentRole: "",
+    locked: false,
+    terminal: false,
+    terminalLog: [],
   };
+}
+
+/** Şirket portalına ait oturumlar (ajanlar dâhil) silinemez. */
+function isPortalSession(session: Session, pages: BoardPage[]): boolean {
+  if (session.locked && session.agentRole) return true;
+  return pages.some((page) => page.id === session.page && page.kind === "company");
+}
+
+/** Terminal/sohbet kartları için normal bir pano sayfası seçer. */
+function resolveBoardPage(current: Persisted): { pageId: string; pages: BoardPage[] } {
+  const active = current.pages.find((page) => page.id === current.activePage);
+  if (active && active.kind !== "company") {
+    return { pageId: active.id, pages: current.pages };
+  }
+  const existing = current.pages.find((page) => page.kind !== "company");
+  if (existing) return { pageId: existing.id, pages: current.pages };
+  const created: BoardPage = {
+    id: newPageId(),
+    name: nextPageName(current.pages.map((page) => page.name)),
+    theme: nextPageTheme(current.pages),
+    kind: "board",
+    createdAt: now(),
+  };
+  return { pageId: created.id, pages: [...current.pages, created] };
 }
 
 export default function App() {
@@ -107,6 +145,7 @@ export default function App() {
   const [usageNonce, setUsageNonce] = useState(0);
   const [running, setRunning] = useState<Set<string>>(new Set());
   const [chatId, setChatId] = useState<string | null>(null);
+  const [companyPreparing, setCompanyPreparing] = useState(false);
   /** Ok tuşlarıyla gezinmede seçili kart. */
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingFirst, setPendingFirst] = useState<Record<string, string>>({});
@@ -148,6 +187,14 @@ export default function App() {
   const toastTimer = useRef<number | null>(null);
   const stateRef = useRef<Persisted | null>(null);
   const firstSave = useRef(true);
+  /** Şirket ajanlarının son akış metinleri (karar işareti için). */
+  const companyBuffers = useRef<Record<string, string>>({});
+  /** handleEvent'ten çağrılan şirket ilerletme kancası. */
+  const companyAdvanceRef = useRef<(sessionId: string, text: string) => void>(() => undefined);
+  /** Şirket ajanlarının izin isteklerini otomatik onaylar. */
+  const companyAllowRef = useRef<(sessionId: string, requestId: string) => boolean>(() => false);
+  /** Şirket ajanı hata verdiğinde akışı durdurur. */
+  const companyFailRef = useRef<(sessionId: string, text?: string) => void>(() => undefined);
 
   stateRef.current = state;
 
@@ -297,6 +344,7 @@ export default function App() {
           queuePreview(id, event.text || "", "assistant");
           break;
         case "assistant":
+          companyBuffers.current[id] = event.text || "";
           updateSession(id, (session) => ({
             ...session,
             outputs: session.outputs + 1,
@@ -307,6 +355,8 @@ export default function App() {
           break;
         case "permission_request":
           if (event.requestId) {
+            // Şirket portalı tam otomatiktir: ajanların izinleri sessizce onaylanır.
+            if (companyAllowRef.current(id, event.requestId)) break;
             const request: PermissionRequest = {
               sessionId: id,
               requestId: event.requestId,
@@ -332,6 +382,16 @@ export default function App() {
           // Kart başka sayfada olabilir; kullanıcı sessizce başarısız kalmasın.
           if (event.isError) notifyFailure(id, event.text, "Claude görevi tamamlayamadı");
           setUsageNonce((value) => value + 1);
+          {
+            const text = event.text || companyBuffers.current[id] || "";
+            const target = stateRef.current?.sessions.find((item) => item.id === id);
+            // Şirket ajanı hata döndürdüyse akış ilerlemesin; nedeni göster.
+            if (event.isError && target?.locked && target.agentRole) {
+              companyFailRef.current(id, text);
+            } else {
+              companyAdvanceRef.current(id, text);
+            }
+          }
           break;
         case "error":
           updateSession(id, (session) => ({
@@ -340,6 +400,8 @@ export default function App() {
             lastPreview: event.text || "Hata",
             lastActivity: now(),
           }));
+          notifyFailure(id, event.text, "Bir hata oluştu");
+          companyFailRef.current(id, event.text);
           break;
         case "exit":
           setApprovals((prev) => prev.filter((item) => item.sessionId !== id));
@@ -394,6 +456,35 @@ export default function App() {
           };
         }
         const paged = normalizePages(loaded);
+        const pageIds = new Set(paged.pages.map((page) => page.id));
+        const hadCompanies = Array.isArray(loaded.companies);
+        const hadLegacyCompany = Boolean(paged.company);
+        const hadRunningCompany =
+          paged.company?.status === "running" ||
+          (Array.isArray(paged.companies) &&
+            paged.companies.some((run) => run?.status === "running"));
+        // Eski tek portal kaydını sayfa bazlı listeye taşı.
+        const migratedRuns: CompanyRun[] = Array.isArray(paged.companies)
+          ? paged.companies.filter((run) => run && run.id && pageIds.has(run.page))
+          : [];
+        const legacyCompany = paged.company;
+        if (migratedRuns.length === 0 && legacyCompany) {
+          const companyPage = paged.pages.find((page) => page.kind === "company");
+          if (companyPage) migratedRuns.push({ ...legacyCompany, page: companyPage.id });
+        }
+        // Uygulama kapanırken yarıda kalan şirket çalışması otomatik sürmez;
+        // kullanıcı isterse "Sürdür" ile kaldığı yerden devam ettirir.
+        paged.companies = migratedRuns.map((run): CompanyRun =>
+          run.status === "running"
+            ? {
+                ...run,
+                status: "paused",
+                message: "Çalışma kesintiye uğradı; Sürdür ile kaldığı yerden devam et.",
+              }
+            : run,
+        );
+        // Listeye taşındıktan sonra eski alan kullanılmaz.
+        paged.company = null;
         const step = paged.settings.snap > 1 ? paged.settings.snap : GRID_STEP;
         const availableWidth = window.innerWidth || 1480;
         // Kart genişliği 3 sütun sığacak şekilde sınırlanır (yatay kaydırma olmasın).
@@ -426,7 +517,10 @@ export default function App() {
           updateMigrated ||
           !Array.isArray(loaded.pages) ||
           loaded.pages.length === 0 ||
-          loaded.pages.some((page) => !page.theme);
+          loaded.pages.some((page) => !page.theme) ||
+          !hadCompanies ||
+          hadLegacyCompany ||
+          hadRunningCompany;
         const repaired = fixedSessions.some((session, index) => {
           const before = loaded.sessions[index];
           return (
@@ -705,6 +799,7 @@ export default function App() {
       id: newPageId(),
       name: nextPageName(pages.map((item) => item.name)),
       theme: nextPageTheme(pages),
+      kind: "board",
       createdAt: now(),
     };
     setState((prev) => (prev ? { ...prev, pages: [...prev.pages, page], activePage: page.id } : prev));
@@ -755,6 +850,11 @@ export default function App() {
 
   const deletePage = (id: string) => {
     if (!state) return;
+    const target = pages.find((page) => page.id === id);
+    if (target?.kind === "company") {
+      showToast("Şirket portalı sayfası silinemez");
+      return;
+    }
     if (pages.length <= 1) {
       showToast("En az bir sayfa kalmalı");
       return;
@@ -817,7 +917,11 @@ export default function App() {
 
   const createSession = (data: NewSessionData) => {
     if (!state) return;
-    const spot = findFreeSpot(sessions, CARD_W, CARD_H);
+    rememberCwd(data.cwd);
+    // Portal sayfasında Claude oturumu açılamaz; yeni kart pano sayfasına gider.
+    const { pageId, pages: nextPages } = resolveBoardPage(state);
+    const onPage = state.sessions.filter((session) => session.page === pageId);
+    const spot = findFreeSpot(onPage, CARD_W, CARD_H);
     const session: Session = {
       id: uid(),
       name: data.name,
@@ -839,6 +943,10 @@ export default function App() {
       lastRole: "",
       outputs: 0,
       pinned: false,
+      agentRole: "",
+      locked: false,
+      terminal: false,
+      terminalLog: [],
     };
     setState((prev) =>
       prev
@@ -883,15 +991,16 @@ export default function App() {
           status: "error",
           lastPreview: String(err),
         }));
-        showToast(`Gönderilemedi: ${String(err)}`);
+        if (session.locked && session.agentRole) companyFailRef.current(session.id, String(err));
+        showToast(`Gönderilemedi: ${String(err)}`, "error");
       }
     },
     [showToast, updateSession],
   );
 
-  /** Ana sayfadaki alt kutudan yeni bir oturum başlatır. */
-  const quickStart = useCallback(
-    (text: string, model: string, cwd: string) => {
+  /** Bir şirket aşamasını ilgili ajan kartında başlatır. */
+  const runCompanyStage = useCallback(
+    async (run: CompanyRun, agents?: Session[]) => {
       const current = stateRef.current;
       if (!current) return;
       const page = current.activePage || current.pages[0]?.id || "";
@@ -919,6 +1028,10 @@ export default function App() {
         lastRole: "",
         outputs: 0,
         pinned: false,
+        agentRole: "",
+        locked: false,
+        terminal: false,
+        terminalLog: [],
       };
       setState((prev) =>
         prev
@@ -927,7 +1040,7 @@ export default function App() {
       );
       void sendMessage(session, text);
     },
-    [addSession, sendMessage],
+    [createTerminalCard, rememberCwd, sendMessage, startCompany],
   );
 
   /** Onay ekranındaki kararı çalışan Claude sürecine iletir. */
@@ -953,6 +1066,11 @@ export default function App() {
 
   /** Kartı yalnızca panodan kaldırır; transkript diskte kalır. */
   const removeSession = (session: Session) => {
+    if (isPortalSession(session, stateRef.current?.pages ?? [])) {
+      setDeleteTarget(null);
+      showToast("Şirket portalı oturumları silinemez", "error");
+      return;
+    }
     if (running.has(session.id)) {
       api.stopSession(session.id).catch(() => undefined);
     }
@@ -967,6 +1085,11 @@ export default function App() {
   /** Kartı kaldırır ve Claude Code transkriptini diskten siler. */
   const purgeSession = async (session: Session) => {
     const current = stateRef.current;
+    if (isPortalSession(session, current?.pages ?? [])) {
+      setDeleteTarget(null);
+      showToast("Şirket portalı oturumları silinemez", "error");
+      return;
+    }
     setDeleteTarget(null);
     if (running.has(session.id)) {
       try {
@@ -990,6 +1113,10 @@ export default function App() {
   };
 
   const duplicateSession = (session: Session) => {
+    if (isPortalSession(session, pages)) {
+      showToast("Şirket portalı oturumları kopyalanamaz", "error");
+      return;
+    }
     const siblings = allSessions.filter((item) => item.page === session.page);
     const spot = findFreeSpot(siblings, session.w, session.h);
     const copy: Session = {
@@ -1005,6 +1132,10 @@ export default function App() {
       lastPreview: "",
       lastRole: "",
       outputs: 0,
+      agentRole: "",
+      locked: false,
+      terminal: false,
+      terminalLog: [],
     };
     addSession(copy);
     showToast("Kart kopyalandı");
@@ -1035,7 +1166,9 @@ export default function App() {
     if (!state) return;
     const existing = new Set(state.sessions.map((session) => session.id));
     const fresh = items.filter((item) => !existing.has(item.id));
-    const working = sessions.filter((session) => session.page === activePage);
+    // İçe aktarma da portal sayfasına kart eklemez.
+    const { pageId, pages: nextPages } = resolveBoardPage(state);
+    const working = state.sessions.filter((session) => session.page === pageId);
     const created: Session[] = [];
     fresh.forEach((item, index) => {
       const session = sessionFromDiscovered(item, index, state.settings.defaultPermissionMode);
@@ -1132,7 +1265,24 @@ export default function App() {
   }, [viewport.width, viewport.height]);
 
   // ---- türetilen değerler ---------------------------------------------
-  const layout = useMemo(() => pageLayout(sessions, viewport, CANVAS_PAD), [sessions, viewport]);
+  const currentPage = pages.find((page) => page.id === activePage) || pages[0];
+  const isCompanyPage = currentPage?.kind === "company";
+  // Her portal sayfası yalnızca kendi çalışmasını ve ajanlarını gösterir.
+  const companyRun =
+    (state?.companies ?? []).find((run) => run.page === activePage) ?? null;
+
+  // Şirket portalı kartları sabit yerleşimlidir; normal panolarda serbest.
+  const companyRects = useMemo(() => companyLayout(viewport), [viewport.width, viewport.height]);
+  const layout = useMemo(
+    () =>
+      isCompanyPage
+        ? {
+            width: Math.max(viewport.width, CARD_MARGIN * 2 + 320),
+            height: Math.max(viewport.height, CARD_MARGIN * 2 + 200),
+          }
+        : pageLayout(sessions, viewport, CANVAS_PAD),
+    [CANVAS_PAD, isCompanyPage, sessions, viewport],
+  );
 
   // Sürükleme/boyutlandırma sınırları için güncel tuval bilgisi.
   layoutRef.current = { width: layout.width, height: layout.height };
@@ -1173,12 +1323,16 @@ export default function App() {
         onTidy={tidyPage}
       />
 
+      {isCompanyPage ? (
+        <CompanyBar run={companyRun} onStop={stopCompany} onResume={resumeCompany} />
+      ) : null}
+
       <main className="main" ref={mainRef}>
 
         <div
           className={`canvas theme-${currentPage?.theme ?? "violet"} ${
             settings.showGrid ? "grid" : ""
-          }`}
+          } ${isCompanyPage ? "company-canvas" : ""}`}
           style={{
             width: layout.width,
             height: layout.height,
@@ -1191,7 +1345,18 @@ export default function App() {
           }}
         >
           {sessions.map((session) => {
-              const limits = resizeLimits(session, sessions);
+              // Şirket portalı kartları sabit yerleşime oturtulur.
+              const rect =
+                isCompanyPage && session.agentRole
+                  ? companyRects[session.agentRole as CompanyRole]
+                  : null;
+              // Portaldaki her kart sabittir; silinemez, taşınamaz.
+              const placed = rect
+                ? { ...session, ...rect, locked: true }
+                : isCompanyPage
+                  ? { ...session, locked: true }
+                  : session;
+              const limits = resizeLimits(placed, sessions);
               const frame = cardBounds(
                 { width: layout.width, height: layout.height },
                 { w: placed.w, h: placed.h },
@@ -1226,7 +1391,7 @@ export default function App() {
               );
             })}
 
-          {sessions.length === 0 ? (
+          {sessions.length === 0 && !isCompanyPage ? (
             <div className="empty-state">
               <div className="empty-card">
                 <img src="/logo.svg" alt="" className="empty-logo" />
@@ -1255,7 +1420,10 @@ export default function App() {
         </div>
       </main>
 
-      <QuickComposer settings={settings} onStart={quickStart} />
+      {/* Portal sayfasında yeni Claude oturumu açılamaz; kutu gizlenir. */}
+      {isCompanyPage ? null : (
+        <QuickComposer settings={settings} onStart={quickStart} onCwdChange={rememberCwd} />
+      )}
 
       <footer className="footer">
         <div className="footer-left">
@@ -1301,6 +1469,7 @@ export default function App() {
           onStop={() => stopSession(chatSession.id)}
           onOpenTerminal={() => openTerminal(chatSession)}
           onModelChange={(model) => updateSession(chatSession.id, { model })}
+          canDelete={!isPortalSession(chatSession, pages)}
           onDelete={() => setDeleteTarget(chatSession)}
         />
       ) : null}

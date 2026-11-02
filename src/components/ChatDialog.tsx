@@ -25,6 +25,8 @@ interface ChatDialogProps {
   onStop: () => void;
   onOpenTerminal: () => void;
   onModelChange: (model: string) => void;
+  /** Şirket portalı oturumlarında silme düğmesi gösterilmez. */
+  canDelete?: boolean;
   onDelete: () => void;
 }
 
@@ -336,7 +338,8 @@ export function ChatDialog({
             <div className="chat-head-text">
               <div className="chat-title">{session.name}</div>
               <div className="chat-sub" title={session.cwd}>
-                {shorten(session.cwd || "—", 64)} · {session.model || effectiveModel || "varsayılan model"} · {session.permissionMode}
+                {shorten(session.cwd || "—", 64)} · {session.model || effectiveModel || "varsayılan model"} ·{" "}
+                {session.locked ? "şirket portalı" : session.permissionMode}
               </div>
             </div>
           </div>
@@ -354,9 +357,11 @@ export function ChatDialog({
             <button className="icon-btn" onClick={() => loadHistory(true)} title="Geçmişi yenile">
               <IconRefresh />
             </button>
-            <button className="icon-btn danger" onClick={onDelete} title="Oturumu sil">
-              <IconTrash />
-            </button>
+            {session.locked || !canDelete ? null : (
+              <button className="icon-btn danger" onClick={onDelete} title="Oturumu sil">
+                <IconTrash />
+              </button>
+            )}
             <button className="icon-btn" onClick={onClose} title="Kapat">
               <IconClose />
             </button>

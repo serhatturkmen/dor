@@ -142,6 +142,25 @@ export const api = {
     return invoke<void>("open_terminal", { cwd, sessionId, settings });
   },
 
+  /** Şirket portalı için çalışma klasörünü hazırlar (docs/, IDEA.md). */
+  prepareCompanyWorkspace: async (base: string, idea: string): Promise<string> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 240));
+      return base.trim() || "/home/sturkmen/DotCompany/demo-proje";
+    }
+    return invoke<string>("company_prepare", { base, idea });
+  },
+
+  /** Şirket portalı çalışma klasöründen bir belge okur (ör. docs/02-tasks.md). */
+  companyReadFile: async (cwd: string, file: string): Promise<string> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 160));
+      if (file.includes("02-tasks")) return DEMO_TASKS;
+      return "";
+    }
+    return invoke<string>("company_read_file", { cwd, file });
+  },
+
   deleteTranscript: async (sessionId: string, cwd: string, settings: Settings): Promise<boolean> => {
     if (!IS_TAURI) {
       await new Promise((resolve) => window.setTimeout(resolve, 200));
@@ -187,6 +206,31 @@ export const api = {
     return invoke<string>("update_apply", { settings });
   },
 };
+
+/** Tarayıcı demosunda PO'nun ürettiği örnek görev listesi. */
+const DEMO_TASKS = `# Görevler
+
+### T1 — Proje iskeleti ve çalıştırma
+Uygulama iskeletini kur, geliştirme sunucusu ayağa kalksın.
+
+Kabul kriterleri:
+- \`npm run dev\` çalışır
+- README'de kurulum adımı var
+
+### T2 — Ana ekran ve menü listesi
+Ana ekranda menü öğeleri listelensin.
+
+Kabul kriterleri:
+- Menü kartları görünür
+- Boş durum mesajı var
+
+### T3 — Sepet ve sipariş akışı
+Ürün sepete eklenip sipariş oluşturulsun.
+
+Kabul kriterleri:
+- Sepete ekle/çıkar çalışır
+- Sipariş toplamı doğru hesaplanır
+`;
 
 /** Tarayıcı önizlemesi için sahte güncelleme yanıtı. */
 function demoCheck(settings: Settings): UpdateCheck {

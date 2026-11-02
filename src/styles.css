@@ -2774,5 +2774,208 @@ select.input {
 [data-theme="light"] .empty-card { background: rgba(255, 255, 255, 0.9); }
 
 /* ------------------------------------------------------------------ */
+/*  Çalışma modu seçici (Sohbet / Şirket portalı / Terminal)            */
 /* ------------------------------------------------------------------ */
+/*  Şirket portalı                                                     */
+/* ------------------------------------------------------------------ */
+.company-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 7px 14px;
+  background: linear-gradient(180deg, rgba(28, 20, 52, 0.9), rgba(11, 14, 21, 0.94));
+  border-bottom: 1px solid rgba(139, 92, 246, 0.22);
+}
+
+.company-bar.done {
+  background: linear-gradient(180deg, rgba(16, 40, 31, 0.9), rgba(11, 14, 21, 0.94));
+  border-bottom-color: rgba(52, 211, 153, 0.28);
+}
+
+.company-bar.error {
+  border-bottom-color: rgba(251, 113, 133, 0.35);
+}
+
+.company-bar-left,
+.company-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.company-bar-right {
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+.company-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.1px;
+  color: #ddd6fe;
+  background: rgba(139, 92, 246, 0.16);
+  border: 1px solid rgba(139, 92, 246, 0.35);
+}
+
+.company-stages {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.company-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.company-stage-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.company-stage.done {
+  color: #a7f3d0;
+  background: rgba(52, 211, 153, 0.1);
+}
+
+.company-stage.done .company-stage-dot {
+  background: var(--emerald);
+}
+
+.company-stage.active {
+  color: #ede9fe;
+  background: rgba(139, 92, 246, 0.2);
+  border-color: rgba(139, 92, 246, 0.45);
+}
+
+.company-stage.active .company-stage-dot {
+  background: #a78bfa;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.18);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.company-stage.error {
+  color: #fecdd3;
+  background: rgba(251, 113, 133, 0.14);
+}
+
+.company-stage.error .company-stage-dot {
+  background: var(--rose);
+}
+
+.company-message {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 440px;
+}
+
+.company-iter {
+  flex: 0 0 auto;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+
+.company-done {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 800;
+  color: #a7f3d0;
+}
+
+.company-failed {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fecdd3;
+}
+
+.company-canvas {
+  overflow: hidden;
+}
+
+.card.locked {
+  cursor: default;
+}
+
+.card.locked .card-head {
+  gap: 7px;
+}
+
+.card-lock {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.14);
+  border: 1px solid rgba(139, 92, 246, 0.3);
+}
+
+.card.terminal-card .card-cwd span {
+  font-family: var(--mono);
+}
+
+.card-terminal {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(52, 211, 153, 0.16);
+  color: #a7f3d0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.card-terminal.placeholder {
+  color: var(--muted);
+  font-family: var(--font);
+}
+
+.pager-company {
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.18);
+}
+
 /* ------------------------------------------------------------------ */

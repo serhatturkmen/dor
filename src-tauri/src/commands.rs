@@ -1,7 +1,10 @@
 use tauri::State;
 
 use crate::claude;
-use crate::model::{DiscoveredSession, Message, Persisted, Session, Settings, UsageSnapshot};
+use crate::company;
+use crate::model::{
+    DiscoveredSession, Message, Persisted, Session, Settings, TerminalResult, UsageSnapshot,
+};
 use crate::store;
 use crate::update::{self, UpdateCheck};
 use crate::usage;
@@ -96,6 +99,30 @@ pub fn delete_session_transcript(
 pub fn open_terminal(cwd: String, session_id: String, settings: Settings) -> Result<(), String> {
     let bin = claude::find_bin(&settings);
     claude::open_terminal(&cwd, &session_id, &bin, &settings.env_extra)
+}
+
+#[tauri::command]
+pub fn company_prepare(base: String, idea: String) -> Result<String, String> {
+    company::prepare(&base, &idea)
+}
+
+/// Şirket portalı çalışma klasöründen bir belge okur.
+#[tauri::command]
+pub fn company_read_file(cwd: String, file: String) -> Result<String, String> {
+    company::read_doc(&cwd, &file)
+}
+
+#[tauri::command]
+pub async fn terminal_run(
+    cwd: String,
+    command: String,
+    settings: Settings,
+) -> Result<TerminalResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        claude::run_terminal(&cwd, &command, &settings.env_extra)
+    })
+    .await
+    .map_err(|err| format!("terminal komutu başarısız: {err}"))
 }
 
 #[tauri::command]

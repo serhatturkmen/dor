@@ -126,11 +126,12 @@ export function PageBar({
                   setDraft(page.name);
                   setRenaming(true);
                 }}
-                title={`${page.name} · ${counts[page.id] ?? 0} kart`}
+                title={`${page.name} · ${page.kind === "company" ? "şirket portalı" : `${counts[page.id] ?? 0} kart`}`}
               >
                 <span className="pager-dot" />
                 <span className="pager-num">{position + 1}</span>
                 <span className="pager-name">{page.name}</span>
+                {page.kind === "company" ? <span className="pager-company">ŞP</span> : null}
                 {counts[page.id] ? <span className="pager-count">{counts[page.id]}</span> : null}
               </button>
             ))}
@@ -169,26 +170,30 @@ export function PageBar({
                   <IconPencil size={13} />
                   Sayfayı yeniden adlandır
                 </button>
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onNewSession();
-                  }}
-                >
-                  <IconPlus size={13} />
-                  Bu sayfada yeni oturum
-                </button>
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onTidy();
-                  }}
-                >
-                  <IconGrid size={13} />
-                  Kartları hizala
-                </button>
+                {current?.kind === "company" ? null : (
+                  <>
+                    <button
+                      className="menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onNewSession();
+                      }}
+                    >
+                      <IconPlus size={13} />
+                      Bu sayfada yeni oturum
+                    </button>
+                    <button
+                      className="menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onTidy();
+                      }}
+                    >
+                      <IconGrid size={13} />
+                      Kartları hizala
+                    </button>
+                  </>
+                )}
 
                 <div className="menu-sep" />
                 <div className="menu-label">SAYFA TEMASI</div>
@@ -210,17 +215,21 @@ export function PageBar({
                   ))}
                 </div>
 
-                <div className="menu-sep" />
-                <button
-                  className="menu-item danger"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    if (current) onDelete(current.id);
-                  }}
-                >
-                  <IconTrash size={13} />
-                  Sayfayı sil
-                </button>
+                {current?.kind === "company" ? null : (
+                  <>
+                    <div className="menu-sep" />
+                    <button
+                      className="menu-item danger"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (current) onDelete(current.id);
+                      }}
+                    >
+                      <IconTrash size={13} />
+                      Sayfayı sil
+                    </button>
+                  </>
+                )}
               </div>
             </>
           ) : null}

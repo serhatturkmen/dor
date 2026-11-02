@@ -92,6 +92,8 @@ export function SessionCard({
   // ------------------------------------------------------------------
   const startDrag = (event: React.PointerEvent) => {
     if (event.button !== 0) return;
+    // Şirket portalı kartları sabittir: taşınamaz, boyutlandırılamaz.
+    if (session.locked) return;
     const target = event.target as HTMLElement;
     if (target.closest("button") || target.closest("input") || target.closest(".card-menu")) return;
     if (editing) return;
@@ -140,6 +142,7 @@ export function SessionCard({
   };
 
   const startResize = (event: React.PointerEvent) => {
+    if (session.locked) return;
     event.preventDefault();
     event.stopPropagation();
     const el = cardRef.current;
@@ -209,7 +212,7 @@ export function SessionCard({
       data-session-id={session.id}
       className={`card ${statusClass} ${selected ? "selected" : ""} ${dragging ? "dragging" : ""} ${
         resizing ? "resizing" : ""
-      }`}
+      } ${session.locked ? "locked" : ""} ${session.terminal ? "terminal-card" : ""}`}
       style={{ left: session.x, top: session.y, width: session.w, height: session.h }}
       onPointerDown={(event) => {
         if (event.button === 0) onSelect();
@@ -218,7 +221,7 @@ export function SessionCard({
       onDoubleClick={onOpen}
       onContextMenu={(event) => {
         event.preventDefault();
-        setMenuOpen(true);
+        if (!session.locked) setMenuOpen(true);
       }}
     >
       <div className={`card-strip strip-${session.accent}`} />
@@ -248,26 +251,34 @@ export function SessionCard({
             </span>
           )}
           <span className={`pill ${statusClass}`}>{statusLabel}</span>
-          <button
-            className="icon-btn sm card-del"
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete();
-            }}
-            title="Oturumu sil"
-          >
-            <IconTrash size={14} />
-          </button>
-          <button
-            className="icon-btn sm"
-            onClick={(event) => {
-              event.stopPropagation();
-              setMenuOpen((value) => !value);
-            }}
-            title="Menü"
-          >
-            <IconMore size={15} />
-          </button>
+          {session.locked ? (
+            <span className="card-lock" title="Şirket portalı kartı · sabit">
+              {session.agentRole ? session.agentRole.toUpperCase() : "SABİT"}
+            </span>
+          ) : (
+            <>
+              <button
+                className="icon-btn sm card-del"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDelete();
+                }}
+                title="Oturumu sil"
+              >
+                <IconTrash size={14} />
+              </button>
+              <button
+                className="icon-btn sm"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setMenuOpen((value) => !value);
+                }}
+                title="Menü"
+              >
+                <IconMore size={15} />
+              </button>
+            </>
+          )}
         </div>
 
         <div className="card-cwd" title={session.cwd}>
@@ -296,11 +307,12 @@ export function SessionCard({
               onOpen();
             }}
           >
-            Aç
+            {session.terminal ? "Terminal" : session.locked ? "Sohbet" : "Aç"}
           </button>
         </div>
       </div>
 
+      {session.locked ? null : (
       <div className="resize-grip" onPointerDown={startResize} title="Boyutlandır">
         <svg width="14" height="14" viewBox="0 0 14 14">
           <path d="M13 5 5 13M13 9.5 9.5 13" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
@@ -308,7 +320,7 @@ export function SessionCard({
       </div>
       )}
 
-      {menuOpen ? (
+      {menuOpen && !session.locked ? (
         <>
           <div
             className="menu-backdrop"
@@ -390,7 +402,7 @@ export function SessionCard({
                 {moveOpen ? (
                   <div className="menu-pages">
                     {pages
-                      .filter((page) => page.id !== session.page)
+                      .filter((page) => page.id !== session.page && page.kind !== "company")
                       .map((page) => (
                         <button
                           key={page.id}
