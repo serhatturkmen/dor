@@ -8,13 +8,15 @@ Claude Code oturumlarını taşınabilir/boyutlandırılabilir kartlar hâlinde 
 
 - **Kart panosu** — her Claude Code oturumu bir kart. Kartlar sürüklenir, köşesinden boyutlandırılır, konum ve boyut kalıcı saklanır. Kartlar tuval sınırları içinde kalır; kenarlarda ~1 cm dış boşluk korunur. Pano yalnızca kartlar ekrana sığmadığında kaydırılır.
 - **Sayfalar** — üstteki sekme çubuğundan sınırsız sayfa; her sayfa kendi kartlarıyla ayrı bir anasayfa, sekmelerde kart sayısı görünür.
-- **Hızlı başlatma** — ana sayfanın altındaki kutuya yazıp Enter'a basınca yeni bir oturum kartı açılır ve mesaj ona gönderilir; model seçici kutunun yanındadır.
+- **Hızlı başlatma** — ana sayfanın altındaki kutuya yazıp Enter'a basınca yeni bir oturum kartı açılır ve mesaj ona gönderilir. Klasör düğmesinin yanındaki **çalışma modu** seçicisiyle *Sohbet* (varsayılan), *Şirket portalı* veya *Terminal* başlatılır.
+- **Şirket portalı** — bir uygulama fikri ver, 5 ekip (CEO, Ürün Sahibi, Yazılım, İnceleme, Test) otomatik olarak sırayla çalışsın. Her projenin kendi portal sayfası ve kendi ajanları vardır; birden fazla portal aynı anda açık olabilir. Portal kartları sabittir; taşınamaz, boyutlandırılamaz, silinemez. Süreç deploya hazır raporla biter, kullanıcıya soru sorulmaz.
+- **Terminal kartı** — mod seçicisinden *Terminal* seçilince komut çalıştıran bir kart açılır; karta çift tıklayınca terminal penceresinde komutlar çalışır ve çıktı kartta saklanır.
 - **Sohbet penceresi** — karta çift tıklayınca geçmiş mesajlar (araç çağrıları dâhil) yüklenir, yeni mesaj yazıp gönderebilirsin. Mesaj kutusunun yanındaki seçiciden oturumun modelini değiştirebilirsin (varsayılan, sağlayıcı modelleri, Claude takma adları veya özel model adı).
 - **Gerçek `claude` süreci** — mesajlar `claude -p … --output-format stream-json` ile çalışır, yanıt canlı olarak akar.
 - **Üst şerit** — uygulama simgesi, saat/tarih, kalan kullanım oranı, toplam çıktı sayısı ve ayarlar.
 - **İçe aktarma** — `~/.claude/projects` altındaki mevcut oturumlar taranıp panoya eklenebilir.
 - **Silme** — kart menüsünden ya da sohbet penceresindeki çöp kutusundan: *Sadece panodan kaldır* (geçmiş korunur) veya *Geçmişiyle birlikte sil* (transkript dosyası da silinir, onay ister). Kartın sağ üstündeki çöp kutusu da onay penceresini açar.
-- **Güncelleme** — sağ üstteki ↻ butonu sürümü kontrol eder; manifest modunda yeni `.deb` indirilip `pkexec` ile kurulur, git modunda depo `git pull --ff-only` ile güncellenir.
+- **Güncelleme (GitHub)** — sağ üstteki ↻ butonu `origin/master` dalını `git fetch` ile kontrol eder; **GitHub'dan çek** hızlı ileri alır, **Derle ve kur** yeni `.deb` paketini üretip `pkexec` ile kurar. Gizli depolar için SSH anahtarı veya GitHub token'ı kullanılabilir.
 - **Türkçe arayüz**, koyu/açık tema.
 
 ## Kurulum
@@ -167,9 +169,8 @@ olayına çevirir ve ekranda bir onay penceresi açar:
 
 | Seçenek | CLI'ye giden yanıt |
 |---|---|
-| **Bu kez izin ver** | `{"behavior":"allow","updatedInput":…}` |
-| **Her zaman izin ver** | `allow` + CLI'nin önerdiği `updatedPermissions` (varsa) |
-| **Reddet** | `{"behavior":"deny","message":…}` (gerekçe isteğe bağlı) |
+| **Evet** | `{"behavior":"allow","updatedInput":…}` |
+| **Hayır** | `{"behavior":"deny","message":…}` (gerekçe isteğe bağlı) |
 
 Onay penceresi, sohbet penceresi kapalı olsa bile ekranda görünür; karar verilene
 kadar süreç bekler. `Durdur` seçilirse süreç stdin'iyle birlikte kapatılır.
@@ -227,28 +228,47 @@ Anthropic kullanım API'si kullanılmaz. Yerel modda bugünkü transkriptlerdeki
 
 ## Güncelleme
 
-Sağ üstteki ↻ butonu (Ayarlar'ın solunda) güncelleme penceresini açar. Kaynak **Ayarlar → Güncelleme** sekmesinden seçilir:
+Tek kaynak **GitHub deposudur**; ayrı bir manifest dosyası yoktur. Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** doğrudan güncelleme akışını yürütür:
 
-| Mod | Ne yapar |
+| Buton durumu | Görünüm | Tıklanınca |
+|---|---|---|
+| Boşta | ↻ ok | `git fetch` ile GitHub kontrol edilir. |
+| Kontrol ediliyor | Yeşil dönen ok | — (kontrol bitene kadar kilitli) |
+| Güncelleme var | Yeşil indirme oku | Depo çekilir, derlenir ve `.deb` kurulur. |
+| Güncelleniyor | Yeşil, nabız atan indirme oku | — (kurulum bitene kadar kilitli) |
+
+Kontrol sonucu güncelleme yoksa buton ilk hâline (↻) döner. Sonuçlar ve hatalar pencere yerine kısa bildirim (toast) olarak gösterilir.
+
+### Ayarlar → Güncelleme
+
+| Alan | Açıklama |
 |---|---|
-| **Kapalı** | Kontrol yapılmaz; buton yalnızca mevcut sürümü gösterir. |
-| **Manifest (.deb)** | Manifest adresindeki JSON okunur; yeni sürüm varsa `.deb` indirilip `pkexec apt-get install` ile kurulur. |
-| **Git deposu** | Depo klasöründe `git fetch` yapılır, `origin/<dal>` ile karşılaştırılır; **Git'ten çek** `git pull --ff-only` çalıştırır. |
+| **GitHub'dan güncelle** | Aç/kapat. Kapalıyken buton yalnızca “güncelleme kapalı” bildirimi verir. |
+| **Açılışta kontrol et** | Uygulama açılırken bir kez sessizce kontrol edilir; güncelleme varsa buton indirme okuna dönüşür. |
+| **Depo klasörü** | Boş bırakılırsa otomatik aranır. |
+| **Dal** | Varsayılan `master`. Dal bulunamazsa sırasıyla `master` ve `main` denenir. |
+| **GitHub token** | Yalnızca gizli depo ve SSH anahtarı yoksa gerekir. |
 
-Manifest biçimi:
+Depo klasörü boşsa sırasıyla şu konumlar denenir: `DOT_ORKESTRACI_REPO` ortam değişkeni → çalışma klasörü → `~/.local/share/dot-orkestraci/repo` → derleme klasörü.
 
-```json
-{
-  "version": "1.1.0",
-  "url": "https://ornek/dot-orkestraci-1.1.0.deb",
-  "notes": "Değişiklik notları",
-  "published": "2026-11-01"
-}
-```
+### Akış
 
-- **Açılışta kontrol et** açıksa uygulama açılırken bir kez kontrol edilir ve yeni sürüm varsa butonda nokta rozeti görünür.
-- Git modunda çekme yalnızca kaynak kodu günceller; yeni sürümü kullanmak için `npm run app:build` ile yeniden derleyip kurmak gerekir. Tam otomatik *çek → derle → kur* akışı ileride eklenecek.
-- Git modunda çalışma ağacında kaydedilmemiş değişiklik varsa çekme reddedilir.
+1. **Kontrol** — `git fetch origin <dal>`; `origin/<dal>` ile yerel `HEAD` karşılaştırılır. Geride commit varsa buton indirme okuna dönüşür.
+2. **Çekme** — indirme okuna basıldığında `git merge --ff-only origin/<dal>` çalışır. Çalışma ağacında kaydedilmemiş değişiklik varsa çekme reddedilir ve hata bildirilir.
+3. **Derle ve kur** — `npm run app:build` çalıştırılır, `src-tauri/target/release/bundle/deb/*.deb` içinden en yeni paket seçilir ve `pkexec apt-get install` ile kurulur. Ardından uygulamayı yeniden başlat. Çalışma ağacındaki kaydedilmemiş değişiklikler de derlemeye dâhil edilir.
+
+Bu makinede sudo olmadan derleme için `~/.local/sysroot/env.sh` varsa derleme öncesi otomatik yüklenir.
+
+### Gizli depo
+
+Depo GitHub'da gizliyse iki seçenek vardır:
+
+- **SSH (önerilen)** — `origin` adresi `git@github.com:DotTechProject/dor.git` ise ve `~/.ssh` altında yetkili anahtar varsa ek ayar gerekmez.
+- **Token** — GitHub'da *Settings → Developer settings → Personal access tokens* üzerinden depo okuma yetkili bir token oluştur (`repo` kapsamı veya fine-grained erişim). Ayarlar → Güncelleme → *GitHub token* alanına gir.
+
+Token HTTPS üzerinden `GIT_ASKPASS` ile kullanılır; komut satırına/süreç argümanlarına yazılmaz. `state.json` yalnızca sahibinin okuyabileceği `600` izinle saklanır. Token yalnızca `github.com` depoları için geçerlidir.
+
+Erişim hatasında buton ilk hâline döner ve “Depoya erişilemedi…” bildirimi gösterilir; SSH anahtarını veya token'ı kontrol et.
 
 ## Silme
 
@@ -262,6 +282,7 @@ Manifest biçimi:
 - Kart sağ tık menüsü → *Panodan kaldır* / *Oturumu tamamen sil…*
 - Sohbet penceresi başlığındaki çöp kutusu → onay penceresi (Vazgeç / Sadece panodan kaldır / Geçmişiyle birlikte sil)
 - Çalışan bir oturum silinirse önce süreç durdurulur.
+- **Şirket portalı oturumları silinemez:** portal sayfasındaki ajan kartlarında ve sohbet penceresinde silme seçeneği görünmez; silme isteği uygulama mantığında da reddedilir.
 
 ## Sayfalar (pagination)
 
@@ -285,6 +306,42 @@ Sayfa şeridi üst çubuğun hemen altında, tuvalin dışında durur; sekmelerd
 - **Kartları hizala** — sayfa menüsünden (⋯) tek tıkla aktif sayfadaki kartlar okuma sırasına göre nizami satır/sütun düzenine dizilir.
 - Sekmelerde her sayfanın kart sayısı görünür; alt bilgi çubuğunda `2/3 sayfa` gibi konum yazar.
 - Eski (sayfasız) `state.json` ilk açılışta otomatik olarak tek sayfaya taşınır.
+
+## Şirket portalı
+
+Ana sayfanın altındaki kutuda mod seçicisini **Şirket portalı** yapıp uygulama fikrini yaz. Enter'a bastığında:
+
+1. Proje klasörü seçildiyse **o klasör doğrudan kullanılır**; içine ek alt klasör açılmaz. Klasör seçilmediyse `~/DotCompany/<fikir>-<zaman>` altında yeni bir çalışma klasörü oluşturulur (`docs/`, `IDEA.md`, git deposu).
+2. Yeni bir *Şirket Portalı* sayfası ve yalnızca o projeye ait 5 sabit ajan kartı oluşur. Aynı klasör için var olan portal yeniden kullanılır; farklı projeler kendi sayfalarında ve kendi ajanlarıyla çalışır.
+3. Akış tamamen otomatik ilerler. Portal sayfasında alt hızlı başlatma kutusu gizlenir; bu sayfada yeni Claude oturumu açılmaz.
+
+### Akış: görev görev döngü
+
+PO **bütün görevleri tek seferde yazılım ekibine vermez**. Önce planı ve görev listesini çıkarır, sonra her turda yalnızca **tek görev** devredilir:
+
+| Adım | Ekip | Ne yapar |
+|---|---|---|
+| 1 | **CEO** | `docs/00-brief.md` — hedef, kapsam, riskler |
+| 2 | **Ürün Sahibi** | `docs/01-plan.md`, `docs/02-tasks.md` — rakip analizi + `### T1 — …` biçiminde küçük görev listesi |
+| 3 | **Ürün Sahibi** | Sıradaki tek görevi `docs/task-current.md` dosyasına netleştirir |
+| 4 | **Yazılım** | Yalnızca o görevi geliştirir, unit test yazar, güvenlik/self review yapar, testleri çalıştırır ve **commit atar** |
+| 5 | **İnceleme** | Son commit'i ve kabul kriterlerini inceler; gerekirse `KARAR: DUZELTME` |
+| 6 | **Test** | Yalnızca o görevi test eder (arayüz/API), commit'i doğrular |
+| 7 | — | Test geçtiyse sıradaki göreve dön (3); görev kalmadıysa finale geç |
+| 8 | **CEO** | `docs/06-final.md`, `README.md` — deploya hazır final raporu |
+
+- Her turda tek görev işlendiği için ajan çalışmaları kısa sürer; uzun/timeout olan "hepsini birden yap" davranışı ortadan kalkar.
+- Her ajan çıktısının sonuna karar işareti yazar: `KARAR: ONAY`, `KARAR: DUZELTME`, `KARAR: HATA`, `DURUM: BASARILI` / `DURUM: TAMAM`. Akış bu işarete göre ilerler.
+- İnceleme veya test düzeltme isterse aynı görev için yazılım ekibi en fazla 3 tur daha çalışır; hâlâ geçmezse sonraki göreve geçilir, proje kilitlenmez.
+- Üst çubukta `Görev 2/7 · T2 — …` ve `tur 1/3` bilgisi görünür.
+- Ajanların araç izinleri otomatik onaylanır; kullanıcıya soru sorulmaz. İstersen üstteki **Durdur** ile duraklat, **Sürdür** ile kaldığı görevden devam ettir.
+- Çalışma durumu kalıcıdır: uygulama kapanırsa açılışta *duraklatıldı* olarak gelir.
+- CEO kartına çift tıklayıp ekiple sohbet edebilirsin; diğer kartlar da salt-izleme amaçlı açılır.
+- Yeni bir fikir verildiğinde eski ajan kartları yenilenir; terminal kartları korunur.
+
+## Terminal kartı
+
+Mod seçicisinden **Terminal** seçip bir komut yaz. Komut `timeout 120 bash -lc "<komut>"` ile seçili klasörde tek seferlik çalışır, çıktı terminal penceresinde ve kartın üzerinde görünür. Karta çift tıklayarak yeni komutlar çalıştırabilirsin. Gerçek bir etkileşimli PTY değildir; uzun süreli/etkileşimli işler için sohbet kartını kullan.
 
 ## Klavye kısayolları
 
@@ -317,6 +374,7 @@ Gerek ana sayfadaki hızlı kutuda gerek sohbet penceresindeki mesaj alanında `
 - **"Not logged in · Please run /login"** — `claude` CLI oturum açmamış. Terminalde `claude` çalıştırıp giriş yap.
 - **Kart görünmüyor** — `~/.claude/projects` boş olabilir; *İçe aktar* ile taramayı yenile.
 - **Derleme `webkit2gtk-4.1` bulamıyor** — yukarıdaki `apt install` komutunu çalıştır.
+- **“Depoya erişilemedi” (gizli GitHub deposu)** — `ssh -T git@github.com` ile anahtarı doğrula; anahtar yoksa Ayarlar → Güncelleme → *GitHub token* alanına depo erişimli bir PAT gir.
 
 ## Lisans
 
