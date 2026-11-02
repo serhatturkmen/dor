@@ -9,7 +9,7 @@ use std::thread;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::model::{DiscoveredSession, Message, Session, Settings, ToolRef};
+use crate::model::{DiscoveredSession, Message, Session, Settings, TerminalResult, ToolRef};
 use crate::store;
 use crate::{AppState, PendingPermission, Runner, Runners};
 
@@ -1012,6 +1012,73 @@ pub fn open_terminal(
     Err("Uygun bir terminal bulunamadı".into())
 }
 
+/// Terminal kartından gelen tek seferlik komutu çalıştırır.
+/// Gerçek bir PTY değildir; çıktıyı yakalar ve kartta gösterir.
+pub fn run_terminal(
+    cwd: &str,
+    command: &str,
+    env_extra: &BTreeMap<String, String>,
+) -> TerminalResult {
+    let dir = if store::is_dir(cwd) {
+        cwd.to_string()
+    } else {
+        store::home().to_string_lossy().to_string()
+    };
+    if command.trim().is_empty() {
+        return TerminalResult {
+            output: String::new(),
+            code: 0,
+        };
+    }
+
+    let mut cmd = Command::new("timeout");
+    cmd.arg("120")
+        .arg("bash")
+        .arg("-lc")
+        .arg(command)
+        .current_dir(&dir);
+    apply_env(&mut cmd, env_extra);
+
+    let output = match cmd.output() {
+        Ok(out) => out,
+        Err(_) => {
+            // `timeout` yoksa doğrudan bash ile dene.
+            let mut fallback = Command::new("bash");
+            fallback.arg("-lc").arg(command).current_dir(&dir);
+            apply_env(&mut fallback, env_extra);
+            match fallback.output() {
+                Ok(out) => out,
+                Err(err) => {
+                    return TerminalResult {
+                        output: format!("Komut çalıştırılamadı: {err}"),
+                        code: -1,
+                    }
+                }
+            }
+        }
+    };
+
+    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !stderr.trim().is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&stderr);
+    }
+
+    let count = text.chars().count();
+    if count > 120_000 {
+        let skipped: String = text.chars().skip(count - 120_000).collect();
+        text = format!("… (çıktının başı kısaltıldı)\n{skipped}");
+    }
+
+    TerminalResult {
+        output: text,
+        code: output.status.code().unwrap_or(-1),
+    }
+}
+
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
@@ -1079,6 +1146,22 @@ pub fn cleanup_stale(runners: &Runners) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_run_captures_output_and_code() {
+        let env = BTreeMap::new();
+        let dir = std::env::temp_dir().to_string_lossy().to_string();
+        let ok = run_terminal(&dir, "printf 'merhaba'", &env);
+        assert_eq!(ok.output, "merhaba");
+        assert_eq!(ok.code, 0);
+
+        let fail = run_terminal(&dir, "exit 7", &env);
+        assert_eq!(fail.code, 7);
+
+        let empty = run_terminal(&dir, "   ", &env);
+        assert!(empty.output.is_empty());
+        assert_eq!(empty.code, 0);
+    }
 
     #[test]
     fn slash_command_text_is_unwrapped() {

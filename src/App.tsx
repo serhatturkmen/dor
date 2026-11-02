@@ -28,6 +28,7 @@ import type {
 } from "./types";
 import { ChatDialog } from "./components/ChatDialog";
 import { CompanyBar } from "./components/CompanyBar";
+import { TerminalDialog } from "./components/TerminalDialog";
 import { PermissionDialog } from "./components/PermissionDialog";
 import { DeleteSessionDialog } from "./components/DeleteSessionDialog";
 import { ImportDialog } from "./components/ImportDialog";
@@ -145,6 +146,7 @@ export default function App() {
   const [usageNonce, setUsageNonce] = useState(0);
   const [running, setRunning] = useState<Set<string>>(new Set());
   const [chatId, setChatId] = useState<string | null>(null);
+  const [terminalId, setTerminalId] = useState<string | null>(null);
   const [companyPreparing, setCompanyPreparing] = useState(false);
   /** Ok tuşlarıyla gezinmede seçili kart. */
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -766,7 +768,9 @@ export default function App() {
         sessions.some((session) => session.id === selectedId)
       ) {
         event.preventDefault();
-        setChatId(selectedId);
+        const chosen = stateRef.current?.sessions.find((item) => item.id === selectedId);
+        if (chosen?.terminal) setTerminalId(selectedId);
+        else setChatId(selectedId);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1075,6 +1079,7 @@ export default function App() {
       api.stopSession(session.id).catch(() => undefined);
     }
     if (chatId === session.id) setChatId(null);
+    if (terminalId === session.id) setTerminalId(null);
     if (deleteTarget?.id === session.id) setDeleteTarget(null);
     setState((prev) =>
       prev ? { ...prev, sessions: prev.sessions.filter((item) => item.id !== session.id) } : prev,
@@ -1145,7 +1150,7 @@ export default function App() {
     if (!state) return;
     api
       .openTerminal(session.cwd, session.id, state.settings)
-      .catch((err) => showToast(`Terminal açılamadı: ${String(err)}`));
+      .catch((err) => showToast(`Terminal açılamadı: ${String(err)}`, "error"));
   };
 
   const openImport = async () => {
@@ -1288,7 +1293,7 @@ export default function App() {
   layoutRef.current = { width: layout.width, height: layout.height };
 
   const chatSession = allSessions.find((session) => session.id === chatId) || null;
-  const currentPage = pages.find((page) => page.id === activePage) || pages[0];
+  const terminalSession = allSessions.find((session) => session.id === terminalId) || null;
 
   if (!booted || !state || !settings) {
     return (
@@ -1375,16 +1380,18 @@ export default function App() {
                   minY={frame.minY}
                   maxX={frame.maxX}
                   maxY={frame.maxY}
-                  onOpen={() => setChatId(session.id)}
-                  onMove={(x, y) => moveSession(session, x, y)}
-                  onResize={(w, h) => resizeSession(session, w, h)}
+                  onOpen={() =>
+                    placed.terminal ? setTerminalId(placed.id) : setChatId(placed.id)
+                  }
+                  onMove={(x, y) => moveSession(placed, x, y)}
+                  onResize={(w, h) => resizeSession(placed, w, h)}
                   maxW={limits.maxW}
                   maxH={limits.maxH}
-                  onRename={(name) => updateSession(session.id, { name })}
-                  onDuplicate={() => duplicateSession(session)}
-                  onRemove={() => removeSession(session)}
-                  onDelete={() => setDeleteTarget(session)}
-                  onOpenTerminal={() => openTerminal(session)}
+                  onRename={(name) => updateSession(placed.id, { name })}
+                  onDuplicate={() => duplicateSession(placed)}
+                  onRemove={() => removeSession(placed)}
+                  onDelete={() => setDeleteTarget(placed)}
+                  onOpenTerminal={() => openTerminal(placed)}
                   pages={pages}
                   onMoveToPage={(pageId) => moveSessionToPage(placed, pageId)}
                 />
@@ -1448,6 +1455,21 @@ export default function App() {
           </span>
         </div>
       </footer>
+
+      {terminalSession ? (
+        <TerminalDialog
+          key={terminalSession.id}
+          session={terminalSession}
+          settings={settings}
+          initialCommand={
+            (terminalSession.terminalLog || []).length === 0
+              ? terminalSession.lastPreview
+              : undefined
+          }
+          onClose={() => setTerminalId(null)}
+          onAppend={(lines) => appendTerminal(terminalSession.id, lines)}
+        />
+      ) : null}
 
       {chatSession ? (
         <ChatDialog

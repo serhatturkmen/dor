@@ -16,6 +16,7 @@ import type {
   RunnerEvent,
   Session,
   Settings,
+  TerminalResult,
   UpdateCheck,
   UsageSnapshot,
 } from "./types";
@@ -159,6 +160,19 @@ export const api = {
       return "";
     }
     return invoke<string>("company_read_file", { cwd, file });
+  },
+
+  /** Terminal kartındaki tek seferlik komutu çalıştırır. */
+  terminalRun: async (
+    cwd: string,
+    command: string,
+    settings: Settings,
+  ): Promise<TerminalResult> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 260));
+      return { output: `demo$ ${command.trim()}\n(komut tarayıcı önizlemesinde çalıştırılmadı)\n`, code: 0 };
+    }
+    return invoke<TerminalResult>("terminal_run", { cwd, command, settings });
   },
 
   deleteTranscript: async (sessionId: string, cwd: string, settings: Settings): Promise<boolean> => {

@@ -63,6 +63,7 @@ pub fn run() {
             commands::delete_session_transcript,
             commands::company_prepare,
             commands::company_read_file,
+            commands::terminal_run,
             commands::app_version,
             commands::update_check,
             commands::update_git_pull,

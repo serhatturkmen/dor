@@ -205,6 +205,9 @@ export function SessionCard({
   const statusClass = running ? "running" : session.status;
 
   const preview = session.lastPreview || "Sohbeti açmak için çift tıkla";
+  const terminalTail = session.terminal
+    ? (session.terminalLog || []).slice(-7).join("\n")
+    : "";
 
   return (
     <div
@@ -286,13 +289,19 @@ export function SessionCard({
           <span>{shorten(session.cwd || "—", 60)}</span>
         </div>
 
-        <div
-          className={`card-preview ${session.lastRole === "user" ? "user" : ""} ${
-            session.lastPreview ? "" : "placeholder"
-          }`}
-        >
-          {preview}
-        </div>
+        {session.terminal ? (
+          <pre className={`card-terminal ${terminalTail ? "" : "placeholder"}`}>
+            {terminalTail || "Komut çalıştırmak için çift tıkla"}
+          </pre>
+        ) : (
+          <div
+            className={`card-preview ${session.lastRole === "user" ? "user" : ""} ${
+              session.lastPreview ? "" : "placeholder"
+            }`}
+          >
+            {preview}
+          </div>
+        )}
 
         <div className="card-foot">
           <span className="card-meta">{session.model || "varsayılan model"}</span>

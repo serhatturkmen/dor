@@ -209,6 +209,13 @@ pub struct DiscoveredSession {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct TerminalResult {
+    pub output: String,
+    pub code: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct UsageSnapshot {
     pub today_tokens: u64,
     pub today_input: u64,

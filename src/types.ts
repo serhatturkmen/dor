@@ -27,6 +27,10 @@ export interface Session {
   agentRole: string;
   /** Şirket portalı kartları sabittir: taşınamaz, boyutlandırılamaz, silinemez. */
   locked: boolean;
+  /** Kart bir terminal oturumu mu? */
+  terminal: boolean;
+  /** Terminal kartının kalıcı çıktı geçmişi. */
+  terminalLog: string[];
 }
 
 export interface Settings {
@@ -155,6 +159,11 @@ export interface DiscoveredSession {
   lastActivity: number;
   outputs: number;
   path: string;
+}
+
+export interface TerminalResult {
+  output: string;
+  code: number;
 }
 
 export interface UsageSnapshot {

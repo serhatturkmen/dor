@@ -2979,3 +2979,86 @@ select.input {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Terminal penceresi                                                 */
+/* ------------------------------------------------------------------ */
+.terminal-dialog {
+  width: min(920px, 90vw);
+  height: min(640px, 82vh);
+  background: #05070a;
+}
+
+.terminal-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: #d1fae5;
+}
+
+.terminal-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.terminal-hint {
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.terminal-hint code {
+  font-family: var(--mono);
+  color: #a7f3d0;
+  background: rgba(52, 211, 153, 0.1);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+
+.terminal-busy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #a7f3d0;
+  font-family: var(--font);
+  font-size: 11.5px;
+}
+
+.terminal-caret {
+  width: 7px;
+  height: 13px;
+  background: var(--emerald);
+  animation: blink 1s steps(1) infinite;
+}
+
+.terminal-composer {
+  border-top: 1px solid rgba(52, 211, 153, 0.14);
+}
+
+.terminal-prompt {
+  flex: 0 0 auto;
+  padding-bottom: 6px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: #34d399;
+}
+
+.terminal-input {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+@keyframes blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
