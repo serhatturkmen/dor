@@ -5,12 +5,15 @@ import { IS_TAURI } from "../api";
 import type { Settings } from "../types";
 import { IconFolder, IconSend, IconSpark } from "./Icons";
 import { ModelPicker } from "./ModelPicker";
+import { ModePicker, type ComposerMode } from "./ModePicker";
 import { SlashMenu } from "./SlashMenu";
 import { applySlash, matchSlash, type SlashMatch } from "../slash";
 
 interface QuickComposerProps {
   settings: Settings;
-  onStart: (text: string, model: string, cwd: string) => void;
+  onStart: (text: string, model: string, cwd: string, mode: ComposerMode) => void;
+  /** Seçilen klasörü kalıcı varsayılan yapar. */
+  onCwdChange?: (cwd: string) => void;
 }
 
 /** Bir yolun yalnızca son parçasını (klasör adını) döndürür. */
@@ -26,6 +29,7 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState("");
   const [cwd, setCwd] = useState(settings.defaultCwd || "");
+  const [mode, setMode] = useState<ComposerMode>("chat");
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashHidden, setSlashHidden] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -73,7 +77,7 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
   const submit = () => {
     const value = draft.trim();
     if (!value) return;
-    onStart(value, model, cwd.trim());
+    onStart(value, model, cwd.trim(), mode);
     setDraft("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
   };
@@ -131,10 +135,14 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
       <div className="quick-head">
         <span className="quick-label">
           <IconSpark size={11} />
-          Yeni oturum
+          Yeni {mode === "company" ? "proje" : mode === "terminal" ? "terminal" : "oturum"}
         </span>
         <span className="quick-hint">
-          Enter ile gönder · Shift+Enter yeni satır · Mesaj yeni bir kart açar
+          {mode === "company"
+            ? "Fikri yaz · 5 ekip otomatik çalışır · Enter ile başlat"
+            : mode === "terminal"
+              ? "Komutu yaz · Enter ile terminal kartı aç"
+              : "Enter ile gönder · Shift+Enter yeni satır · Mesaj yeni bir kart açar"}
         </span>
       </div>
       <div className="composer-box">
@@ -155,11 +163,18 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
           <IconFolder size={13} />
           <span className="cwd-btn-label">{folderName(cwd) || "Klasör"}</span>
         </button>
+        <ModePicker mode={mode} onChange={setMode} />
         <ModelPicker model={model} settings={settings} onChange={setModel} />
         <textarea
           ref={textareaRef}
           className="composer-input"
-          placeholder="Ne yapmak istersin?  (Enter gönder · Shift+Enter yeni satır)"
+          placeholder={
+            mode === "company"
+              ? "Uygulama fikrini yaz…  (örn. kafe sipariş uygulaması)"
+              : mode === "terminal"
+                ? "Çalıştırılacak komutu yaz…  (örn. npm test)"
+                : "Ne yapmak istersin?  (Enter gönder · Shift+Enter yeni satır)"
+          }
           value={draft}
           onChange={grow}
           onKeyDown={handleKey}
@@ -169,7 +184,13 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
           className="send-btn"
           disabled={!draft.trim()}
           onClick={submit}
-          title="Yeni oturum başlat (Enter)"
+          title={
+            mode === "company"
+              ? "Şirket portalını başlat (Enter)"
+              : mode === "terminal"
+                ? "Terminal kartı aç (Enter)"
+                : "Yeni oturum başlat (Enter)"
+          }
         >
           <IconSend />
         </button>

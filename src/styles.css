@@ -2776,6 +2776,103 @@ select.input {
 /* ------------------------------------------------------------------ */
 /*  Çalışma modu seçici (Sohbet / Şirket portalı / Terminal)            */
 /* ------------------------------------------------------------------ */
+.mode-picker {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 170px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.mode-btn:hover,
+.mode-btn.open {
+  color: var(--text);
+  border-color: rgba(139, 92, 246, 0.45);
+  background: rgba(139, 92, 246, 0.12);
+}
+
+.mode-btn.mode-company {
+  color: #ddd6fe;
+  border-color: rgba(139, 92, 246, 0.4);
+  background: rgba(139, 92, 246, 0.14);
+}
+
+.mode-btn.mode-terminal {
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.1);
+}
+
+.mode-btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mode-caret {
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.mode-menu {
+  width: 288px;
+}
+
+.mode-item {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 9px;
+}
+
+.mode-item-icon {
+  display: inline-flex;
+  margin-top: 1px;
+  color: var(--text-dim);
+}
+
+.mode-item.active .mode-item-icon {
+  color: #c4b5fd;
+}
+
+.mode-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.mode-item-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.mode-item-hint {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.mode-item-check {
+  color: #a78bfa;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Şirket portalı                                                     */
 /* ------------------------------------------------------------------ */
 .company-bar {

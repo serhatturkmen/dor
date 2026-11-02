@@ -35,6 +35,7 @@ import { ImportDialog } from "./components/ImportDialog";
 import { NewSessionDialog, type NewSessionData } from "./components/NewSessionDialog";
 import { PageBar } from "./components/PageBar";
 import { QuickComposer } from "./components/QuickComposer";
+import type { ComposerMode } from "./components/ModePicker";
 import { SessionCard } from "./components/SessionCard";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TopBar, type UpdatePhase } from "./components/TopBar";
@@ -1007,8 +1008,352 @@ export default function App() {
     async (run: CompanyRun, agents?: Session[]) => {
       const current = stateRef.current;
       if (!current) return;
-      const page = current.activePage || current.pages[0]?.id || "";
-      const onPage = current.sessions.filter((session) => session.page === page);
+      const role = STAGE_ROLE[run.stage];
+      if (!role) return;
+      const pool = agents ?? current.sessions;
+      // Aynı roldeki ajan başka portallarda da olabilir; sayfaya göre seç.
+      const session = pool.find(
+        (item) => item.agentRole === role && item.locked && item.page === run.page,
+      );
+      if (!session) {
+        showToast(`Şirket portalı: ${role} kartı bulunamadı`, "error");
+        return;
+      }
+      companyBuffers.current[session.id] = "";
+      await sendMessage(session, buildCompanyPrompt(role, run));
+    },
+    [sendMessage, showToast],
+  );
+
+  /** Aynı aşamanın iki kez ilerlemesini engelleyen anahtarlar (portal başına). */
+  const companyAdvanced = useRef<Set<string>>(new Set());
+
+  /** Bir ajan bitince şirket akışını bir sonraki aşamaya taşır. */
+  const advanceCompany = useCallback(
+    async (sessionId: string, text: string) => {
+      const current = stateRef.current;
+      if (!current) return;
+      const session = current.sessions.find((item) => item.id === sessionId);
+      // Her portalın kendi çalışması vardır; ajanın sayfasına göre bul.
+      const run = (current.companies ?? []).find((item) => item.page === session?.page);
+      if (!run || run.status !== "running") return;
+      const role = (session?.agentRole || "") as AgentRole;
+      if (!role) return;
+      // Gecikmiş olaylar (durdurulan/eski oturumlar) akışı bozmasın.
+      if (STAGE_ROLE[run.stage] !== role) return;
+      const key = `${run.id}:${run.stage}:${run.taskIndex}:${run.iteration}`;
+      if (companyAdvanced.current.has(key)) return;
+      companyAdvanced.current.add(key);
+
+      // PO planı bitti: görev listesini dosyadan oku, tek tek uygulanacak
+      // görev bloklarına böl. Böylece yazılım ekibi hepsini birden almaz.
+      let tasks: string[] | undefined;
+      if (role === "po" && run.stage === "po") {
+        try {
+          const markdown = await api.companyReadFile(run.cwd, "docs/02-tasks.md");
+          tasks = parseTasks(markdown);
+        } catch (err) {
+          console.warn("görev listesi okunamadı", err);
+        }
+        if (tasks && tasks.length > 0) {
+          showToast(`Şirket portalı: ${tasks.length} görev planlandı`);
+        }
+      }
+
+      const next = nextCompanyState(run, role, parseVerdict(text), text, { tasks });
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              companies: (prev.companies ?? []).map((item) =>
+                item.page === next.page ? next : item,
+              ),
+            }
+          : prev,
+      );
+
+      if (next.status === "running") {
+        window.setTimeout(() => void runCompanyStage(next), 500);
+      } else if (next.status === "done") {
+        showToast("Şirket portalı: proje deploya hazır ✓");
+      } else if (next.status === "error") {
+        showToast(`Şirket portalı: ${next.message}`, "error");
+      }
+    },
+    [runCompanyStage, showToast],
+  );
+
+  /** Şirket ajanlarının izin isteklerini kullanıcıya sormadan onaylar. */
+  const allowCompany = useCallback((sessionId: string, requestId: string) => {
+    const session = stateRef.current?.sessions.find((item) => item.id === sessionId);
+    if (!session?.locked || !session.agentRole) return false;
+    api.respondPermission(sessionId, requestId, "always").catch(() => undefined);
+    return true;
+  }, []);
+
+  /** Bir şirket ajanı hata verirse akışı kilitli bırakmaz. */
+  const failCompanyAgent = useCallback(
+    (sessionId: string, text?: string) => {
+      const current = stateRef.current;
+      if (!current) return;
+      const session = current.sessions.find((item) => item.id === sessionId);
+      const run = (current.companies ?? []).find((item) => item.page === session?.page);
+      if (!run || run.status !== "running") return;
+      const role = (session?.agentRole || "") as AgentRole;
+      if (!role || STAGE_ROLE[run.stage] !== role) return;
+      const raw = (text || "").replace(/\s+/g, " ").trim();
+      const reason = /login|not logged|giriş/i.test(raw)
+        ? "Claude Code girişi yok. Terminalde `claude` çalıştırıp /login yap."
+        : shorten(raw, 160) || "ajan hata verdi";
+      setState((prev) =>
+        prev?.companies
+          ? {
+              ...prev,
+              companies: prev.companies.map((item) =>
+                item.page === run.page
+                  ? {
+                      ...item,
+                      status: "error",
+                      stage: "error",
+                      message: `${ROLE_META[role].short} hata verdi: ${reason}`,
+                      updatedAt: now(),
+                    }
+                  : item,
+              ),
+            }
+          : prev,
+      );
+      showToast(`Şirket portalı: ${ROLE_META[role].short} hata verdi`, "error");
+    },
+    [showToast],
+  );
+
+  companyAdvanceRef.current = advanceCompany;
+  companyAllowRef.current = allowCompany;
+  companyFailRef.current = failCompanyAgent;
+
+  /** Şirket portalını başlatır: sayfayı, 5 ajanı ve otomatik akışı kurar. */
+  const startCompany = useCallback(
+    async (idea: string, model: string, cwdBase: string) => {
+      const before = stateRef.current;
+      if (!before || companyPreparing || !idea.trim()) return;
+
+      setCompanyPreparing(true);
+      try {
+        const dir = await api.prepareCompanyWorkspace(cwdBase, idea);
+        const current = stateRef.current ?? before;
+        const runs = current.companies ?? [];
+        // Aynı proje klasörü için portal zaten açıksa onu kullan; böylece her
+        // projenin kendi portalı ve kendi ajanları olur.
+        const existingRun = runs.find((run) => run.cwd === dir);
+        const existingPage = existingRun
+          ? current.pages.find((page) => page.id === existingRun.page && page.kind === "company")
+          : undefined;
+        const page: BoardPage =
+          existingPage ?? {
+            id: newPageId(),
+            name: portalPageName(idea),
+            theme: nextPageTheme(current.pages),
+            kind: "company",
+            createdAt: now(),
+          };
+
+        // Yalnızca bu portalın ajanlarını durdur; diğer portallar çalışmaya
+        // devam edebilsin.
+        current.sessions.forEach((session) => {
+          if (
+            session.page === page.id &&
+            session.locked &&
+            session.agentRole &&
+            running.has(session.id)
+          ) {
+            api.stopSession(session.id).catch(() => undefined);
+          }
+        });
+
+        const run = createCompanyRun(idea, dir, page.id);
+        const agentModel = model || current.settings.defaultModel || "";
+        const agents = COMPANY_ROLE_ORDER.map((role) =>
+          companyAgentSession(role, page.id, dir, agentModel),
+        );
+
+        setState((prev) => {
+          if (!prev) return prev;
+          const nextPages = prev.pages.some((item) => item.id === page.id)
+            ? prev.pages
+            : [...prev.pages, page];
+          // Bu portalın eski ajan kartları yenilenir; terminal kartları ve
+          // diğer portalların ajanları korunur.
+          const kept = prev.sessions.filter(
+            (item) => !(item.page === page.id && item.locked && item.agentRole),
+          );
+          const nextRuns = [...(prev.companies ?? []).filter((item) => item.page !== page.id), run];
+          return {
+            ...prev,
+            pages: nextPages,
+            sessions: [...kept, ...agents],
+            activePage: page.id,
+            companies: nextRuns,
+            company: null,
+          };
+        });
+        setTerminalId(null);
+        showToast("Şirket portalı başladı · ekip otomatik çalışıyor");
+        window.setTimeout(() => void runCompanyStage(run, agents), 450);
+      } catch (err) {
+        showToast(`Şirket portalı başlatılamadı: ${String(err)}`, "error");
+      } finally {
+        setCompanyPreparing(false);
+      }
+    },
+    [companyPreparing, runCompanyStage, running, showToast],
+  );
+
+  /** Duraklatılmış şirket çalışmasını kaldığı aşamadan sürdürür. */
+  const resumeCompany = useCallback(() => {
+    const current = stateRef.current;
+    const run = (current?.companies ?? []).find((item) => item.page === current?.activePage);
+    if (!run || run.stage === "done" || run.stage === "error") return;
+    const next: CompanyRun = {
+      ...run,
+      status: "running",
+      message: "Kaldığı yerden devam ediyor…",
+      updatedAt: now(),
+    };
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            companies: (prev.companies ?? []).map((item) =>
+              item.page === next.page ? next : item,
+            ),
+          }
+        : prev,
+    );
+    companyAdvanced.current.clear();
+    window.setTimeout(() => void runCompanyStage(next), 400);
+  }, [runCompanyStage]);
+
+  /** Otomatik şirket çalışmasını durdurur. */
+  const stopCompany = useCallback(() => {
+    const current = stateRef.current;
+    const run = (current?.companies ?? []).find((item) => item.page === current?.activePage);
+    if (!current || !run) return;
+    current.sessions.forEach((session) => {
+      if (
+        session.page === run.page &&
+        session.locked &&
+        session.agentRole &&
+        running.has(session.id)
+      ) {
+        api.stopSession(session.id).catch(() => undefined);
+      }
+    });
+    setState((prev) =>
+      prev?.companies
+        ? {
+            ...prev,
+            companies: prev.companies.map((item) =>
+              item.page === run.page
+                ? {
+                    ...item,
+                    status: "paused",
+                    message: "Otomatik çalışma durduruldu.",
+                    updatedAt: now(),
+                  }
+                : item,
+            ),
+          }
+        : prev,
+    );
+    showToast("Şirket portalı duraklatıldı");
+  }, [running, showToast]);
+
+  /** Terminal kartı açar (komut verilmişse hemen çalıştırır). */
+  const createTerminalCard = useCallback(
+    (command: string, model: string, cwd: string) => {
+      const current = stateRef.current;
+      if (!current) return;
+      const { pageId, pages: nextPages } = resolveBoardPage(current);
+      const onPage = current.sessions.filter((item) => item.page === pageId);
+      const spot = findFreeSpot(onPage, CARD_W, CARD_H);
+      const label = shorten(command.replace(/\s+/g, " ").trim(), 46) || "Terminal";
+      const session: Session = {
+        id: uid(),
+        name: label,
+        cwd: cwd || current.settings.defaultCwd || "",
+        model,
+        permissionMode: current.settings.defaultPermissionMode || "acceptEdits",
+        accent: "emerald",
+        page: pageId,
+        x: spot.x,
+        y: spot.y,
+        w: CARD_W,
+        h: CARD_H,
+        createdAt: now(),
+        lastActivity: now(),
+        status: "idle",
+        started: false,
+        unread: 0,
+        lastPreview: command,
+        lastRole: "user",
+        outputs: 0,
+        pinned: false,
+        agentRole: "",
+        locked: false,
+        terminal: true,
+        terminalLog: [],
+      };
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              pages: nextPages,
+              sessions: [...prev.sessions, session],
+              activePage: pageId,
+            }
+          : prev,
+      );
+      setTerminalId(session.id);
+      showToast("Terminal kartı açıldı");
+    },
+    [showToast],
+  );
+
+  /** Terminal penceresinden gelen çıktıyı karta işler. */
+  const appendTerminal = useCallback(
+    (id: string, lines: string[]) => {
+      if (lines.length === 0) return;
+      updateSession(id, (session) => ({
+        ...session,
+        terminalLog: [...(session.terminalLog || []), ...lines],
+        lastPreview: lines[lines.length - 1],
+        lastRole: "assistant",
+        lastActivity: now(),
+        outputs: session.outputs + 1,
+        status: "done",
+      }));
+    },
+    [updateSession],
+  );
+
+  /** Ana sayfadaki alt kutudan seçilen moda göre yeni kart/çalışma başlatır. */
+  const quickStart = useCallback(
+    (text: string, model: string, cwd: string, mode: ComposerMode) => {
+      const current = stateRef.current;
+      if (!current) return;
+      rememberCwd(cwd);
+      if (mode === "company") {
+        void startCompany(text, model, cwd);
+        return;
+      }
+      if (mode === "terminal") {
+        createTerminalCard(text, model, cwd);
+        return;
+      }
+
+      const { pageId, pages: nextPages } = resolveBoardPage(current);
+      const onPage = current.sessions.filter((session) => session.page === pageId);
       const spot = findFreeSpot(onPage, CARD_W, CARD_H);
       const accents = ["violet", "cyan", "emerald", "amber", "rose"] as const;
       const session: Session = {
