@@ -3,14 +3,24 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { IS_TAURI, fmtClock, fmtDate, fmtInt, fmtTokens } from "../api";
 import type { UsageSnapshot } from "../types";
-import { IconClose, IconGear, IconMaximize, IconMinimize, IconPlus, IconRefresh } from "./Icons";
+import {
+  IconClose,
+  IconDownload,
+  IconGear,
+  IconMaximize,
+  IconMinimize,
+  IconPlus,
+  IconRefresh,
+} from "./Icons";
+
+export type UpdatePhase = "idle" | "checking" | "ready" | "updating";
 
 interface TopBarProps {
   usage: UsageSnapshot | null;
   onNew: () => void;
   onSettings: () => void;
   onUpdate: () => void;
-  updateAvailable: boolean;
+  updatePhase: UpdatePhase;
 }
 
 function UsageRing({ percent }: { percent: number }) {
@@ -43,7 +53,7 @@ function UsageRing({ percent }: { percent: number }) {
   );
 }
 
-export function TopBar({ usage, onNew, onSettings, onUpdate, updateAvailable }: TopBarProps) {
+export function TopBar({ usage, onNew, onSettings, onUpdate, updatePhase }: TopBarProps) {
   const [clock, setClock] = useState(new Date());
 
   useEffect(() => {
@@ -134,12 +144,24 @@ export function TopBar({ usage, onNew, onSettings, onUpdate, updateAvailable }: 
         </div>
 
         <button
-          className={`icon-btn update-btn ${updateAvailable ? "available" : ""}`}
+          className={`icon-btn update-btn ${updatePhase}`}
           onClick={onUpdate}
-          title={updateAvailable ? "Yeni sürüm hazır — güncelle" : "Güncelleme"}
+          disabled={updatePhase === "checking" || updatePhase === "updating"}
+          title={
+            updatePhase === "checking"
+              ? "GitHub kontrol ediliyor…"
+              : updatePhase === "updating"
+                ? "Güncelleniyor…"
+                : updatePhase === "ready"
+                  ? "Yeni sürüm hazır — indir ve kur"
+                  : "Güncellemeyi kontrol et"
+          }
         >
-          <IconRefresh size={17} />
-          {updateAvailable ? <span className="update-dot" /> : null}
+          {updatePhase === "ready" || updatePhase === "updating" ? (
+            <IconDownload size={17} />
+          ) : (
+            <IconRefresh size={17} />
+          )}
         </button>
 
         <button className="icon-btn" onClick={onSettings} title="Ayarlar">

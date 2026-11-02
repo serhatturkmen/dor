@@ -526,26 +526,23 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
           {tab === "update" ? (
             <>
               <section className="settings-section">
-                <h4>Güncelleme kaynağı</h4>
-                <label className="field">
-                  <span className="field-label">Kaynak</span>
-                  <select
-                    className="input"
-                    value={draft.updateMode}
+                <h4>GitHub güncellemesi</h4>
+                <div className="switch-row">
+                  <div>
+                    <div className="switch-title">GitHub'dan güncelle</div>
+                    <div className="switch-sub">
+                      origin dalındaki yeni commitleri kontrol et ve çek
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    className="switch"
+                    checked={draft.updateMode === "git"}
                     onChange={(event) =>
-                      patch("updateMode", event.target.value as Settings["updateMode"])
+                      patch("updateMode", event.target.checked ? "git" : "off")
                     }
-                  >
-                    <option value="off">Kapalı</option>
-                    <option value="manifest">Manifest dosyası (.deb indirir)</option>
-                    <option value="git">Git deposu</option>
-                  </select>
-                  <span className="field-hint">
-                    Manifest modu uzak bir JSON dosyasındaki sürümü okur; git modu yerel depoyu
-                    `git fetch` ile karşılaştırır. Git tabanlı tam otomatik derleme + kurulum akışı
-                    ileride eklenecek.
-                  </span>
-                </label>
+                  />
+                </div>
                 <div className="switch-row">
                   <div>
                     <div className="switch-title">Açılışta kontrol et</div>
@@ -561,26 +558,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               </section>
 
               <section className="settings-section">
-                <h4>Manifest</h4>
-                <label className="field">
-                  <span className="field-label">Manifest adresi (JSON)</span>
-                  <input
-                    className="input mono"
-                    value={draft.updateManifestUrl}
-                    onChange={(event) => patch("updateManifestUrl", event.target.value)}
-                    placeholder="https://ornek/surum.json"
-                  />
-                  <span className="field-hint">
-                    Beklenen biçim:{" "}
-                    <code>
-                      {'{"version":"1.1.0","url":"https://…/paket.deb","notes":"…"}'}
-                    </code>
-                  </span>
-                </label>
-              </section>
-
-              <section className="settings-section">
-                <h4>Git deposu</h4>
+                <h4>Depo</h4>
                 <label className="field">
                   <span className="field-label">Depo klasörü</span>
                   <div className="input-row">
@@ -588,7 +566,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       className="input mono"
                       value={draft.updateGitDir}
                       onChange={(event) => patch("updateGitDir", event.target.value)}
-                      placeholder="Boş = bu projenin klasörü"
+                      placeholder="Boş = otomatik bul"
                     />
                     <button
                       className="secondary-btn"
@@ -599,6 +577,10 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       Seç
                     </button>
                   </div>
+                  <span className="field-hint">
+                    Boş bırakılırsa sırasıyla çalışma klasörü, ~/.local/share/dot-orkestraci/repo
+                    ve derleme klasörü denenir.
+                  </span>
                 </label>
                 <label className="field">
                   <span className="field-label">Dal</span>
@@ -606,10 +588,27 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     className="input mono"
                     value={draft.updateGitBranch}
                     onChange={(event) => patch("updateGitBranch", event.target.value)}
-                    placeholder="main"
+                    placeholder="master"
                   />
                   <span className="field-hint">
-                    Sunucu tarafında yeni bir sürüm etiketi yayınlandığında buradan kontrol edilir.
+                    Varsayılan master. Dal bulunamazsa sırasıyla master ve main denenir.
+                  </span>
+                </label>
+                <label className="field">
+                  <span className="field-label">GitHub token (isteğe bağlı)</span>
+                  <input
+                    className="input mono"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={draft.updateGitToken}
+                    onChange={(event) => patch("updateGitToken", event.target.value)}
+                    placeholder="ghp_… / github_pat_…"
+                  />
+                  <span className="field-hint">
+                    Depo gizliyse: SSH anahtarın varsa boş bırakabilirsin. Anahtar yoksa repo
+                    erişimli bir token gir. Token yalnızca yerel state.json içinde (600 izin)
+                    saklanır ve süreç argümanlarına yazılmaz.
                   </span>
                 </label>
               </section>

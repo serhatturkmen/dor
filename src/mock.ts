@@ -55,10 +55,10 @@ export function demoState(): Persisted {
       dailyBudgetTokens: 2_000_000,
       usageRefreshS: 20,
       theme: "dark",
-      updateMode: "off",
-      updateManifestUrl: "",
+      updateMode: "git",
       updateGitDir: "",
-      updateGitBranch: "main",
+      updateGitBranch: "master",
+      updateGitToken: "",
       updateAutoCheck: true,
     },
     sessions: [

@@ -42,10 +42,11 @@ export interface Settings {
   dailyBudgetTokens: number;
   usageRefreshS: number;
   theme: "dark" | "light" | "system";
-  updateMode: "off" | "manifest" | "git";
-  updateManifestUrl: string;
+  updateMode: "off" | "git";
   updateGitDir: string;
   updateGitBranch: string;
+  /** Gizli GitHub depoları için PAT (state.json içinde 600 izinle saklanır). */
+  updateGitToken: string;
   updateAutoCheck: boolean;
 }
 
@@ -79,6 +80,13 @@ export interface BoardPage {
   taskIndex: number;
   /** Toplam görev sayısı. */
   taskTotal: number;
+  /** Ekranda gösterilen sıradaki görev başlığı. */
+  taskTitle: string;
+  startedAt: number;
+  updatedAt: number;
+  message: string;
+  reports: Partial<Record<AgentRole, string>>;
+  retries: Partial<Record<AgentRole, number>>;
 }
 
 export interface Persisted {
@@ -127,8 +135,12 @@ export interface UsageSnapshot {
 export interface GitInfo {
   repo: boolean;
   dir: string;
+  /** GitHub ise `owner/repo`, değilse origin adresi. */
+  remote: string;
   branch: string;
   commit: string;
+  /** `origin/<dal>` üzerindeki son commit başlığı. */
+  latestCommit: string;
   behind: number;
   ahead: number;
   dirty: boolean;
@@ -141,8 +153,6 @@ export interface UpdateCheck {
   latestVersion: string;
   available: boolean;
   notes: string;
-  downloadUrl: string;
-  published: string;
   git?: GitInfo | null;
   error: string;
   checkedAt: number;

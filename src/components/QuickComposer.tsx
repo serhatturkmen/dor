@@ -41,6 +41,11 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
     setSlashHidden(false);
   }, [draft]);
 
+  // Varsayılan klasör dışarıdan değişirse (örn. başka yerden seçildiyse) kutu da güncellenir.
+  useEffect(() => {
+    setCwd(settings.defaultCwd || "");
+  }, [settings.defaultCwd]);
+
   const chooseCwd = (path: string) => {
     setCwd(path);
     onCwdChange?.(path);

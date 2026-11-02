@@ -106,6 +106,14 @@ export function IconRefresh({ size = 15, className }: IconProps) {
   );
 }
 
+export function IconDownload({ size = 15, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M12 4v10m0 0 4-4m-4 4-4-4M4.5 17v2a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2" />
+    </svg>
+  );
+}
+
 export function IconImport({ size = 15, className }: IconProps) {
   return (
     <svg {...base(size)} className={className}>

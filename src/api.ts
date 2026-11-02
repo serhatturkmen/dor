@@ -163,20 +163,28 @@ export const api = {
     return invoke<UpdateCheck>("update_check", { settings });
   },
 
-  updateInstall: async (settings: Settings, source: string): Promise<string> => {
-    if (!IS_TAURI) {
-      await new Promise((resolve) => window.setTimeout(resolve, 900));
-      return "Demo: paket kuruldu sayılır. Gerçek kurulum için uygulamayı Tauri kabuğunda çalıştır.";
-    }
-    return invoke<string>("update_install", { settings, source });
-  },
-
   updateGitPull: async (settings: Settings): Promise<string> => {
     if (!IS_TAURI) {
       await new Promise((resolve) => window.setTimeout(resolve, 700));
       return "Demo: depo güncellendi sayılır (a1b2c3d → d4e5f6a).";
     }
     return invoke<string>("update_git_pull", { settings });
+  },
+
+  updateBuildInstall: async (settings: Settings): Promise<string> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1400));
+      return "Demo: derleme ve kurulum tamamlandı sayılır.";
+    }
+    return invoke<string>("update_build_install", { settings });
+  },
+
+  updateApply: async (settings: Settings): Promise<string> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1600));
+      return "Demo: GitHub'dan çekildi, derlendi ve kuruldu sayılır.";
+    }
+    return invoke<string>("update_apply", { settings });
   },
 };
 
@@ -188,8 +196,6 @@ function demoCheck(settings: Settings): UpdateCheck {
     latestVersion: APP_VERSION,
     available: false,
     notes: "",
-    downloadUrl: "",
-    published: "",
     error: "",
     checkedAt: Date.now(),
   };
@@ -198,16 +204,28 @@ function demoCheck(settings: Settings): UpdateCheck {
     return { ...base, error: "Güncelleme kaynağı kapalı (Ayarlar → Güncelleme)" };
   }
 
-  if (settings.updateMode === "git") {
+  const gitBase = {
+    repo: true,
+    dir: settings.updateGitDir || "/home/sturkmen/Masaüstü/projects/dor",
+    remote: "DotTechProject/dor",
+    branch: settings.updateGitBranch || "master",
+    commit: "a1b2c3d",
+    latestCommit: "Demo commit",
+    behind: 0,
+    ahead: 0,
+    dirty: false,
+    error: "",
+  };
+
+  // Tarayıcı önizlemesinde “güncelleme yok” durumunu denemek için:
+  // window.__DOT_DEMO_UPDATE__ = false
+  const forced = (window as unknown as { __DOT_DEMO_UPDATE__?: boolean }).__DOT_DEMO_UPDATE__;
+  if (forced === false) {
     return {
       ...base,
       notes: "Depo güncel (demo)",
       git: gitBase,
     };
-  }
-
-  if (!settings.updateManifestUrl.trim()) {
-    return { ...base, error: "Manifest adresi tanımlı değil (Ayarlar → Güncelleme)" };
   }
 
   return {

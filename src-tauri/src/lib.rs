@@ -62,8 +62,9 @@ pub fn run() {
             commands::delete_session_transcript,
             commands::app_version,
             commands::update_check,
-            commands::update_install,
             commands::update_git_pull,
+            commands::update_build_install,
+            commands::update_apply,
         ])
         .run(tauri::generate_context!())
         .expect("Dot Orkestraci başlatılamadı");

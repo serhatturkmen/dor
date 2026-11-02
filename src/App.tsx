@@ -34,8 +34,7 @@ import { PageBar } from "./components/PageBar";
 import { QuickComposer } from "./components/QuickComposer";
 import { SessionCard } from "./components/SessionCard";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { UpdateDialog } from "./components/UpdateDialog";
-import { TopBar } from "./components/TopBar";
+import { TopBar, type UpdatePhase } from "./components/TopBar";
 import { IconImport, IconPlus, IconSpark } from "./components/Icons";
 import {
   type ArrowDirection,
@@ -114,9 +113,8 @@ export default function App() {
   const [approvals, setApprovals] = useState<PermissionRequest[]>([]);
   const [modal, setModal] = useState<"new" | "settings" | "import" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
-  const [updateOpen, setUpdateOpen] = useState(false);
-  const [updateAvailable, setUpdateAvailable] = useState(false);
-  const [appVersion, setAppVersion] = useState(APP_VERSION);
+  const [updatePhase, setUpdatePhase] = useState<UpdatePhase>("idle");
+  const updateBusy = useRef(false);
   const mainRef = useRef<HTMLElement>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
 
@@ -160,7 +158,71 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), tone === "error" ? 6000 : 3600);
   }, []);
 
+  /** GitHub'dan güncelleme var mı diye bakar; butonun yeşil dönmesini yönetir. */
+  const checkForUpdate = useCallback(
+    async (options?: { settings?: Settings; silent?: boolean }) => {
+      const settings = options?.settings ?? stateRef.current?.settings;
+      const silent = options?.silent ?? false;
+      if (!settings || updateBusy.current) return;
+      if (settings.updateMode === "off") {
+        if (!silent) showToast("Güncelleme kapalı (Ayarlar → Güncelleme).");
+        return;
+      }
+
+      updateBusy.current = true;
+      setUpdatePhase("checking");
+      try {
+        const result = await api.updateCheck(settings);
+        if (result.error) {
+          setUpdatePhase("idle");
+          if (!silent) showToast(result.error, "error");
+          return;
+        }
+        setUpdatePhase(result.available ? "ready" : "idle");
+        if (!silent) {
+          showToast(
+            result.available
+              ? "Yeni sürüm hazır. Kurmak için yeşil indirme okuna bas."
+              : "Uygulama güncel.",
+          );
+        }
+      } catch (err) {
+        setUpdatePhase("idle");
+        if (!silent) showToast(`Güncelleme kontrol edilemedi: ${String(err)}`, "error");
+      } finally {
+        updateBusy.current = false;
+      }
+    },
+    [showToast],
+  );
+
   /** Gerekirse GitHub'dan çeker, derler ve .deb paketini kurar. */
+  const installUpdate = useCallback(async () => {
+    const settings = stateRef.current?.settings;
+    if (!settings || updateBusy.current) return;
+
+    updateBusy.current = true;
+    setUpdatePhase("updating");
+    showToast("Güncelleniyor… Derleme birkaç dakika sürebilir.");
+    try {
+      await api.updateApply(settings);
+      setUpdatePhase("idle");
+      showToast("Güncelleme kuruldu. Uygulamayı yeniden başlat.");
+    } catch (err) {
+      setUpdatePhase("ready");
+      showToast(`Güncelleme başarısız: ${String(err)}`, "error");
+    } finally {
+      updateBusy.current = false;
+    }
+  }, [showToast]);
+
+  const handleUpdateClick = useCallback(() => {
+    if (updatePhase === "ready") {
+      void installUpdate();
+    } else if (updatePhase === "idle") {
+      void checkForUpdate();
+    }
+  }, [checkForUpdate, installUpdate, updatePhase]);
 
   const updateSession = useCallback(
     (id: string, patch: Partial<Session> | ((session: Session) => Session)) => {
@@ -296,7 +358,7 @@ export default function App() {
           break;
       }
     },
-    [queuePreview, updateSession],
+    [notifyFailure, queuePreview, updateSession],
   );
 
   // ---- ilk yükleme ---------------------------------------------------
@@ -309,6 +371,27 @@ export default function App() {
         // Eski varsayılan ızgara aralığı (8 px) çok sıktı; 32 px'e taşı.
         if (loaded.settings && loaded.settings.snap === 8) {
           loaded.settings = { ...loaded.settings, snap: 32 };
+        }
+        // Eski manifest modu GitHub'a taşındı; dal varsayılanı master.
+        const rawSettings = loaded.settings as Settings & {
+          updateMode?: string;
+          updateGitToken?: string;
+        };
+        const rawMode = String(rawSettings.updateMode ?? "");
+        const rawBranch = String(rawSettings.updateGitBranch ?? "").trim();
+        const updateMigrated =
+          rawMode === "manifest" ||
+          rawBranch === "main" ||
+          rawBranch === "" ||
+          typeof rawSettings.updateGitToken !== "string";
+        if (updateMigrated) {
+          loaded.settings = {
+            ...loaded.settings,
+            updateMode: rawMode === "off" ? "off" : "git",
+            updateGitBranch: rawBranch === "main" || rawBranch === "" ? "master" : rawBranch,
+            updateGitToken:
+              typeof rawSettings.updateGitToken === "string" ? rawSettings.updateGitToken : "",
+          };
         }
         const paged = normalizePages(loaded);
         const step = paged.settings.snap > 1 ? paged.settings.snap : GRID_STEP;
@@ -340,6 +423,7 @@ export default function App() {
         setBooted(true);
         // Göç (sayfalar) veya yerleşim onarımı yapıldıysa hemen diske yaz.
         const migrated =
+          updateMigrated ||
           !Array.isArray(loaded.pages) ||
           loaded.pages.length === 0 ||
           loaded.pages.some((page) => !page.theme);
@@ -360,12 +444,7 @@ export default function App() {
 
         // Açılışta sessizce GitHub kontrolü (pop-up yok, buton durumu değişir).
         if (normalized.settings.updateMode !== "off" && normalized.settings.updateAutoCheck) {
-          api
-            .updateCheck(normalized.settings)
-            .then((check) => {
-              if (alive) setUpdateAvailable(Boolean(check.available));
-            })
-            .catch(() => undefined);
+          void checkForUpdate({ settings: normalized.settings, silent: true });
         }
 
         if (loaded.sessions.length === 0 && loaded.settings.autoImport) {
@@ -400,7 +479,7 @@ export default function App() {
     return () => {
       alive = false;
     };
-  }, [showToast]);
+  }, [checkForUpdate, showToast]);
 
   // ---- olaylar + çalışan süreçler ------------------------------------
   useEffect(() => {
@@ -1077,8 +1156,8 @@ export default function App() {
         usage={usage}
         onNew={() => setModal("new")}
         onSettings={() => setModal("settings")}
-        onUpdate={() => setUpdateOpen(true)}
-        updateAvailable={updateAvailable}
+        onUpdate={handleUpdateClick}
+        updatePhase={updatePhase}
       />
 
       <PageBar

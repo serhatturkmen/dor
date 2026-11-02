@@ -80,9 +80,10 @@ pub struct Settings {
     pub usage_refresh_s: u64,
     pub theme: String,
     pub update_mode: String,
-    pub update_manifest_url: String,
     pub update_git_dir: String,
     pub update_git_branch: String,
+    /// Gizli GitHub depoları için kişisel erişim belirteci (PAT).
+    pub update_git_token: String,
     pub update_auto_check: bool,
 }
 
@@ -105,10 +106,10 @@ impl Default for Settings {
             daily_budget_tokens: 2_000_000,
             usage_refresh_s: 20,
             theme: "dark".into(),
-            update_mode: "off".into(),
-            update_manifest_url: String::new(),
+            update_mode: "git".into(),
             update_git_dir: String::new(),
-            update_git_branch: "main".into(),
+            update_git_branch: "master".into(),
+            update_git_token: String::new(),
             update_auto_check: true,
         }
     }

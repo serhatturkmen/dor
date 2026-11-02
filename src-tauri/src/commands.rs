@@ -115,15 +115,22 @@ pub async fn update_check(settings: Settings) -> UpdateCheck {
 }
 
 #[tauri::command]
-pub async fn update_install(settings: Settings, source: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || update::install(&settings, &source))
-        .await
-        .map_err(|err| format!("kurulum iptal edildi: {err}"))?
-}
-
-#[tauri::command]
 pub async fn update_git_pull(settings: Settings) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || update::git_pull(&settings))
         .await
         .map_err(|err| format!("git güncellemesi başarısız: {err}"))?
+}
+
+#[tauri::command]
+pub async fn update_build_install(settings: Settings) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || update::build_install(&settings))
+        .await
+        .map_err(|err| format!("derleme/kurulum başarısız: {err}"))?
+}
+
+#[tauri::command]
+pub async fn update_apply(settings: Settings) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || update::apply(&settings))
+        .await
+        .map_err(|err| format!("güncelleme başarısız: {err}"))?
 }
