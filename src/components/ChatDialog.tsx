@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, onRunnerEvent, shorten } from "../api";
 import type { Message, RunnerEvent, Session, Settings, ToolRef } from "../types";
 import { IconClose, IconRefresh, IconSend, IconStop, IconTerminal, IconTrash } from "./Icons";
+import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { SlashMenu } from "./SlashMenu";
 import { applySlash, matchSlash, type SlashMatch } from "../slash";
@@ -37,26 +38,7 @@ const ROLE_LABEL: Record<string, string> = {
 function RichText({ text, streaming }: { text: string; streaming?: boolean }) {
   return (
     <div className="bubble-content">
-      {parts.map((part, index) => {
-        if (!part.trim()) return null;
-        if (index % 2 === 1) {
-          let body = part;
-          const firstLine = part.split("\n")[0];
-          if (firstLine.trim() && firstLine.trim().length < 20 && !firstLine.includes(" ")) {
-            body = part.split("\n").slice(1).join("\n");
-          }
-          return (
-            <pre className="code-block" key={index}>
-              <code>{body.replace(/^\n+|\n+$/g, "")}</code>
-            </pre>
-          );
-        }
-        return (
-          <p className="bubble-text" key={index}>
-            {part.trim()}
-          </p>
-        );
-      })}
+      <Markdown text={text} />
       {streaming ? <span className="caret">▍</span> : null}
     </div>
   );
