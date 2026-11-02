@@ -288,7 +288,7 @@ export function startDemoRun(sessionId: string, prompt: string, emit: (event: Ru
   };
 
   const stream = () => {
-    const chunks = DEMO_REPLY.split(/(?=\s)/);
+    const chunks = reply.split(/(?=\s)/);
     let index = 0;
     let buffer = "";
     const timer = window.setInterval(() => {

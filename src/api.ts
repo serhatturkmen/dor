@@ -201,19 +201,8 @@ function demoCheck(settings: Settings): UpdateCheck {
   if (settings.updateMode === "git") {
     return {
       ...base,
-      latestVersion: "1.1.0",
-      available: true,
-      notes: "origin/main dalında 3 yeni commit var (demo)",
-      git: {
-        repo: true,
-        dir: settings.updateGitDir || "/home/sturkmen/Masaüstü/projects/dor",
-        branch: settings.updateGitBranch || "main",
-        commit: "a1b2c3d",
-        behind: 3,
-        ahead: 0,
-        dirty: false,
-        error: "",
-      },
+      notes: "Depo güncel (demo)",
+      git: gitBase,
     };
   }
 
@@ -225,9 +214,11 @@ function demoCheck(settings: Settings): UpdateCheck {
     ...base,
     latestVersion: "1.1.0",
     available: true,
-    notes: "Demo manifest: yeni sürüm hazır.",
-    downloadUrl: "https://example.invalid/dot-orkestraci-1.1.0.deb",
-    published: new Date().toISOString().slice(0, 10),
+    notes: "origin/master dalında 3 yeni commit var (demo) · son: Demo commit",
+    git: {
+      ...gitBase,
+      behind: 3,
+    },
   };
 }
 

@@ -570,7 +570,10 @@ pub fn spawn(
             "content": [{"type": "text", "text": prompt}]
         }
     });
-    if let Err(err) = writeln!(stdin, "{initial}").and_then(|_| stdin.flush()) {
+    if let Err(err) = writeln!(stdin, "{initialize}")
+        .and_then(|_| writeln!(stdin, "{initial}"))
+        .and_then(|_| stdin.flush())
+    {
         let _ = child.kill();
         let message = format!("Mesaj Claude'a iletilemedi: {err}");
         emit(&app, json!({"sessionId": session.id, "kind": "error", "text": message}));

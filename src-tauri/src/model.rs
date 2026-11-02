@@ -127,7 +127,7 @@ impl Default for WindowGeom {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BoardPage {
     pub id: String,

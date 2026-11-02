@@ -20,9 +20,17 @@ interface NewSessionDialogProps {
   sessionCount: number;
   onClose: () => void;
   onCreate: (data: NewSessionData) => void;
+  /** Seçilen klasörü kalıcı varsayılan yapar. */
+  onCwdChange?: (cwd: string) => void;
 }
 
-export function NewSessionDialog({ settings, sessionCount, onClose, onCreate }: NewSessionDialogProps) {
+export function NewSessionDialog({
+  settings,
+  sessionCount,
+  onClose,
+  onCreate,
+  onCwdChange,
+}: NewSessionDialogProps) {
   const [name, setName] = useState(`Oturum ${sessionCount + 1}`);
   const [cwd, setCwd] = useState(settings.defaultCwd || "");
   const [model, setModel] = useState(settings.defaultModel || "");
@@ -33,7 +41,10 @@ export function NewSessionDialog({ settings, sessionCount, onClose, onCreate }: 
   const pickFolder = async () => {
     if (!IS_TAURI) {
       const typed = window.prompt("Çalışma klasörü yolu", cwd || "/home/");
-      if (typed) setCwd(typed);
+      if (typed) {
+        setCwd(typed);
+        onCwdChange?.(typed);
+      }
       return;
     }
     try {
@@ -43,7 +54,10 @@ export function NewSessionDialog({ settings, sessionCount, onClose, onCreate }: 
         title: "Çalışma klasörü seç",
         defaultPath: cwd || undefined,
       });
-      if (typeof picked === "string") setCwd(picked);
+      if (typeof picked === "string") {
+        setCwd(picked);
+        onCwdChange?.(picked);
+      }
     } catch (err) {
       console.warn("klasör seçilemedi", err);
     }

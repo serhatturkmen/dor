@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import {
-  APP_VERSION,
   IS_TAURI,
   api,
   dispatchRunnerEvent,
@@ -14,6 +13,7 @@ import {
   uid,
 } from "./api";
 import type {
+  AgentRole,
   BoardPage,
   PageTheme,
   DiscoveredSession,
@@ -63,6 +63,12 @@ import {
   snapToGrid,
 } from "./layout";
 import { newPageId, nextPageName, nextPageTheme, normalizePages } from "./pages";
+import {
+  COMPANY_ROLE_ORDER,
+  ROLE_META,
+  STAGE_ROLE,
+  parseTasks,
+  parseVerdict,
 
 /** Tuval kenarında bırakılacak dış boşluk (~1 cm). */
 const CANVAS_PAD = CARD_MARGIN;
@@ -119,7 +125,7 @@ export default function App() {
   const [booted, setBooted] = useState(false);
   const [discovered, setDiscovered] = useState<DiscoveredSession[]>([]);
   const [discoverLoading, setDiscoverLoading] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; tone: "info" | "error" } | null>(null);
 
   // Görünür pano alanını ölç: tuval en az bu kadar olmalı, fazlası kaydırma yaratır.
   useEffect(() => {
@@ -137,6 +143,8 @@ export default function App() {
   }, [booted]);
 
   const saveTimer = useRef<number | null>(null);
+  /** Son başarılı kayıt zamanı: yoğun akışta kayıt sürekli ertelenmesin. */
+  const lastSaveAt = useRef(0);
   const previewBuffer = useRef<Record<string, { text: string; role: string }>>({});
   const previewTimer = useRef<number | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -145,11 +153,14 @@ export default function App() {
 
   stateRef.current = state;
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
+  const showToast = useCallback((message: string, tone: "info" | "error" = "info") => {
+    setToast({ text: message, tone });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 3600);
+    // Hata bildirimleri biraz daha uzun kalsın ki okunabilsin.
+    toastTimer.current = window.setTimeout(() => setToast(null), tone === "error" ? 6000 : 3600);
   }, []);
+
+  /** Gerekirse GitHub'dan çeker, derler ve .deb paketini kurar. */
 
   const updateSession = useCallback(
     (id: string, patch: Partial<Session> | ((session: Session) => Session)) => {
@@ -191,6 +202,21 @@ export default function App() {
       });
     }, 250);
   }, []);
+
+  /** Başarısız bir çalışmayı kullanıcıya bildirir; art arda gelen aynı hatayı tekrarlamaz. */
+  const lastFailure = useRef<{ id: string; at: number } | null>(null);
+  const notifyFailure = useCallback(
+    (id: string, text: string | undefined, fallback: string) => {
+      const at = Date.now();
+      const last = lastFailure.current;
+      if (last && last.id === id && at - last.at < 1500) return;
+      lastFailure.current = { id, at };
+      const name = stateRef.current?.sessions.find((item) => item.id === id)?.name;
+      const reason = shorten((text || "").replace(/\s+/g, " ").trim(), 140) || fallback;
+      showToast(`${name ?? "Oturum"} · ${reason}`, "error");
+    },
+    [showToast],
+  );
 
   const handleEvent = useCallback(
     (event: RunnerEvent) => {
@@ -241,6 +267,8 @@ export default function App() {
             lastPreview: event.isError ? event.text || "Hata" : event.text || session.lastPreview,
             lastActivity: now(),
           }));
+          // Kart başka sayfada olabilir; kullanıcı sessizce başarısız kalmasın.
+          if (event.isError) notifyFailure(id, event.text, "Claude görevi tamamlayamadı");
           setUsageNonce((value) => value + 1);
           break;
         case "error":
@@ -330,14 +358,7 @@ export default function App() {
           api.saveState(normalized).catch((err) => console.warn("kaydetme", err));
         }
 
-        // Sürüm + (açıksa) güncelleme kontrolü
-        api
-          .appVersion()
-          .then((version) => {
-            if (alive && version) setAppVersion(version);
-          })
-          .catch(() => undefined);
-
+        // Açılışta sessizce GitHub kontrolü (pop-up yok, buton durumu değişir).
         if (normalized.settings.updateMode !== "off" && normalized.settings.updateAutoCheck) {
           api
             .updateCheck(normalized.settings)
@@ -372,7 +393,7 @@ export default function App() {
         }
       } catch (err) {
         console.error(err);
-        showToast(`Durum yüklenemedi: ${String(err)}`);
+        showToast(`Durum yüklenemedi: ${String(err)}`, "error");
         setBooted(true);
       }
     })();
@@ -399,13 +420,16 @@ export default function App() {
       .then((fn) => {
         unlisten = fn;
       })
-      .catch((err) => console.warn("olay dinleyici", err));
+      .catch((err) => {
+        console.warn("olay dinleyici", err);
+        showToast(`Olay dinleyicisi kurulamadı: ${String(err)}`, "error");
+      });
 
     return () => {
       stopBus();
       unlisten?.();
     };
-  }, [handleEvent]);
+  }, [handleEvent, showToast]);
 
   // ---- kalıcılık ------------------------------------------------------
   useEffect(() => {
@@ -415,10 +439,19 @@ export default function App() {
       return;
     }
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
-      api.saveState(state).catch((err) => console.warn("kaydetme", err));
-    }, 450);
-  }, [state]);
+    const flush = () => {
+      saveTimer.current = null;
+      lastSaveAt.current = Date.now();
+      api.saveState(state).catch((err) => {
+        console.warn("kaydetme", err);
+        showToast(`Değişiklikler kaydedilemedi: ${String(err)}`, "error");
+      });
+    };
+    // Normalde 450 ms debounce; ama sürekli akan çıktı kaydı süresiz
+    // geciktirmesin diye en geç 3 saniyede bir diske yaz.
+    const stale = Date.now() - lastSaveAt.current > 3000;
+    saveTimer.current = window.setTimeout(flush, stale ? 0 : 450);
+  }, [showToast, state]);
 
   // ---- kullanım -------------------------------------------------------
   const usageKey = state
@@ -519,7 +552,7 @@ export default function App() {
         return;
       }
       // Açık bir pencere varken panodaki gezinme devre dışı.
-      if (modal || chatId || deleteTarget || updateOpen || approvals.length > 0) return;
+      if (modal || chatId || deleteTarget || approvals.length > 0) return;
 
       const direction: ArrowDirection | null =
         event.key === "ArrowLeft"
@@ -565,7 +598,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [approvals.length, chatId, deleteTarget, modal, selectedId, sessions, updateOpen]);
+  }, [approvals.length, chatId, deleteTarget, modal, selectedId, sessions]);
 
   // Seçili kart sayfada yoksa (silindi, sayfa değişti) seçimi bırak.
   useEffect(() => {
@@ -692,6 +725,17 @@ export default function App() {
     setState((prev) => (prev ? { ...prev, sessions: [...prev.sessions, session] } : prev));
   }, []);
 
+  /** Seçilen/kullanılan çalışma klasörünü varsayılan yapar; yeni oturumlar onunla açılır. */
+  const rememberCwd = useCallback((cwd: string) => {
+    const next = cwd.trim();
+    if (!next) return;
+    setState((prev) =>
+      prev && prev.settings.defaultCwd !== next
+        ? { ...prev, settings: { ...prev.settings, defaultCwd: next } }
+        : prev,
+    );
+  }, []);
+
   const createSession = (data: NewSessionData) => {
     if (!state) return;
     const spot = findFreeSpot(sessions, CARD_W, CARD_H);
@@ -702,7 +746,7 @@ export default function App() {
       model: data.model,
       permissionMode: data.permissionMode,
       accent: data.accent,
-      page: activePage,
+      page: pageId,
       x: spot.x,
       y: spot.y,
       w: CARD_W,
@@ -717,7 +761,16 @@ export default function App() {
       outputs: 0,
       pinned: false,
     };
-    addSession(session);
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            pages: nextPages,
+            sessions: [...prev.sessions, session],
+            activePage: pageId,
+          }
+        : prev,
+    );
     setModal(null);
     setChatId(session.id);
     if (data.firstMessage.trim()) {
@@ -773,7 +826,7 @@ export default function App() {
         model,
         permissionMode: current.settings.defaultPermissionMode,
         accent: accents[onPage.length % accents.length],
-        page,
+        page: pageId,
         x: spot.x,
         y: spot.y,
         w: CARD_W,
@@ -788,7 +841,11 @@ export default function App() {
         outputs: 0,
         pinned: false,
       };
-      addSession(session);
+      setState((prev) =>
+        prev
+          ? { ...prev, pages: nextPages, sessions: [...prev.sessions, session], activePage: pageId }
+          : prev,
+      );
       void sendMessage(session, text);
     },
     [addSession, sendMessage],
@@ -801,7 +858,7 @@ export default function App() {
       try {
         await api.respondPermission(request.sessionId, request.requestId, decision, message);
       } catch (err) {
-        showToast(`Onay iletilemedi: ${String(err)}`);
+        showToast(`Onay iletilemedi: ${String(err)}`, "error");
       }
     },
     [showToast],
@@ -811,7 +868,7 @@ export default function App() {
     try {
       await api.stopSession(id);
     } catch (err) {
-      showToast(`Durdurulamadı: ${String(err)}`);
+      showToast(`Durdurulamadı: ${String(err)}`, "error");
     }
   };
 
@@ -849,7 +906,7 @@ export default function App() {
           : "Kart kaldırıldı · diskte transkript bulunamadı",
       );
     } catch (err) {
-      showToast(`Kart kaldırıldı, geçmiş silinemedi: ${String(err)}`);
+      showToast(`Kart kaldırıldı, geçmiş silinemedi: ${String(err)}`, "error");
     }
   };
 
@@ -889,7 +946,7 @@ export default function App() {
       const found = await api.discoverSessions(state.settings);
       setDiscovered(found);
     } catch (err) {
-      showToast(`Oturumlar taranamadı: ${String(err)}`);
+      showToast(`Oturumlar taranamadı: ${String(err)}`, "error");
     } finally {
       setDiscoverLoading(false);
     }
@@ -903,14 +960,23 @@ export default function App() {
     const created: Session[] = [];
     fresh.forEach((item, index) => {
       const session = sessionFromDiscovered(item, index, state.settings.defaultPermissionMode);
-      session.page = activePage;
+      session.page = pageId;
       const spot = findFreeSpot(working, session.w, session.h);
       session.x = spot.x;
       session.y = spot.y;
       working.push(session);
       created.push(session);
     });
-    setState((prev) => (prev ? { ...prev, sessions: [...prev.sessions, ...created] } : prev));
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            pages: nextPages,
+            sessions: [...prev.sessions, ...created],
+            activePage: pageId,
+          }
+        : prev,
+    );
     setModal(null);
     showToast(`${created.length} oturum içe aktarıldı`);
   };
@@ -1049,16 +1115,16 @@ export default function App() {
               const limits = resizeLimits(session, sessions);
               const frame = cardBounds(
                 { width: layout.width, height: layout.height },
-                { w: session.w, h: session.h },
+                { w: placed.w, h: placed.h },
                 CANVAS_PAD,
               );
               return (
                 <SessionCard
-                  key={session.id}
-                  session={session}
-                  running={running.has(session.id)}
-                  selected={selectedId === session.id}
-                  onSelect={() => setSelectedId(session.id)}
+                  key={placed.id}
+                  session={placed}
+                  running={running.has(placed.id)}
+                  selected={selectedId === placed.id}
+                  onSelect={() => setSelectedId(placed.id)}
                   snap={settings.snap}
                   step={settings.snap}
                   minX={frame.minX}
@@ -1076,7 +1142,7 @@ export default function App() {
                   onDelete={() => setDeleteTarget(session)}
                   onOpenTerminal={() => openTerminal(session)}
                   pages={pages}
-                  onMoveToPage={(pageId) => moveSessionToPage(session, pageId)}
+                  onMoveToPage={(pageId) => moveSessionToPage(placed, pageId)}
                 />
               );
             })}
@@ -1192,6 +1258,7 @@ export default function App() {
           sessionCount={sessions.length}
           onClose={() => setModal(null)}
           onCreate={createSession}
+          onCwdChange={rememberCwd}
         />
       ) : null}
 
@@ -1214,17 +1281,7 @@ export default function App() {
         />
       ) : null}
 
-      {updateOpen ? (
-        <UpdateDialog
-          settings={settings}
-          version={appVersion}
-          onClose={() => setUpdateOpen(false)}
-          onChecked={(check) => setUpdateAvailable(Boolean(check.available))}
-          onOpenSettings={() => setModal("settings")}
-        />
-      ) : null}
-
-      {toast ? <div className="toast">{toast}</div> : null}
+      {toast ? <div className={`toast ${toast.tone}`}>{toast.text}</div> : null}
     </div>
   );
 }

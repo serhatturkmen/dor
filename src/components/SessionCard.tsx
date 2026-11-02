@@ -306,6 +306,7 @@ export function SessionCard({
           <path d="M13 5 5 13M13 9.5 9.5 13" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
         </svg>
       </div>
+      )}
 
       {menuOpen ? (
         <>

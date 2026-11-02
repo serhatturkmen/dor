@@ -72,6 +72,13 @@ export interface BoardPage {
   name: string;
   theme: PageTheme;
   createdAt: number;
+  /** Aynı görev için kaçıncı deneme (düzeltme turu). */
+  iteration: number;
+  maxIterations: number;
+  /** Sıradaki görevin sırası (0 tabanlı). */
+  taskIndex: number;
+  /** Toplam görev sayısı. */
+  taskTotal: number;
 }
 
 export interface Persisted {

@@ -2454,13 +2454,23 @@ select.input {
   bottom: 52px;
   transform: translateX(-50%);
   z-index: 200;
+  max-width: min(680px, calc(100vw - 48px));
   padding: 9px 16px;
   border-radius: 11px;
   background: #171c28;
   border: 1px solid var(--line-strong);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
   font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+  overflow-wrap: anywhere;
   animation: rise 0.18s ease;
+}
+
+.toast.error {
+  background: #2a1519;
+  border-color: rgba(244, 114, 114, 0.55);
+  color: #ffd9d9;
 }
 
 .boot {
@@ -2739,3 +2749,7 @@ select.input {
 [data-theme="light"] .composer-input { color: var(--text); }
 [data-theme="light"] .input { background: #ffffff; }
 [data-theme="light"] .empty-card { background: rgba(255, 255, 255, 0.9); }
+
+/* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */

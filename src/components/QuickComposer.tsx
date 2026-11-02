@@ -22,7 +22,7 @@ function folderName(path: string): string {
 }
 
 /** Ana sayfanın altındaki hızlı yeni oturum kutusu. */
-export function QuickComposer({ settings, onStart }: QuickComposerProps) {
+export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerProps) {
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState("");
   const [cwd, setCwd] = useState(settings.defaultCwd || "");
@@ -41,10 +41,15 @@ export function QuickComposer({ settings, onStart }: QuickComposerProps) {
     setSlashHidden(false);
   }, [draft]);
 
+  const chooseCwd = (path: string) => {
+    setCwd(path);
+    onCwdChange?.(path);
+  };
+
   const pickFolder = async () => {
     if (!IS_TAURI) {
       const typed = window.prompt("Proje klasörü yolu", cwd || "/home/");
-      if (typed) setCwd(typed);
+      if (typed) chooseCwd(typed);
       return;
     }
     try {
@@ -54,7 +59,7 @@ export function QuickComposer({ settings, onStart }: QuickComposerProps) {
         title: "Proje klasörü seç",
         defaultPath: cwd || undefined,
       });
-      if (typeof picked === "string") setCwd(picked);
+      if (typeof picked === "string") chooseCwd(picked);
     } catch (err) {
       console.warn("klasör seçilemedi", err);
     }

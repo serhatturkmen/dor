@@ -35,7 +35,6 @@ const ROLE_LABEL: Record<string, string> = {
 };
 
 function RichText({ text, streaming }: { text: string; streaming?: boolean }) {
-  const parts = (text || "").split("```");
   return (
     <div className="bubble-content">
       {parts.map((part, index) => {
@@ -119,6 +118,7 @@ export function ChatDialog({
   onStop,
   onOpenTerminal,
   onModelChange,
+  canDelete = true,
   onDelete,
 }: ChatDialogProps) {
   const [items, setItems] = useState<ChatItem[]>([]);
