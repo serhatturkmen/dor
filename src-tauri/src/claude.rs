@@ -547,6 +547,10 @@ pub fn spawn(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // CLI, izin istemlerini yalnızca kendisini SDK ana makinesi olarak tanıtan
+    // süreçlere yönlendirir. Bu değişken olmadan `--permission-prompts host`
+    // etkisiz kalır ve istemler doğrudan reddedilir.
+    cmd.env("CLAUDE_CODE_ENTRYPOINT", "sdk-ts");
     apply_env(&mut cmd, &settings.env_extra);
 
     let mut child = match cmd.spawn() {
@@ -563,6 +567,13 @@ pub fn spawn(
     let stderr = child.stderr.take().ok_or_else(|| "stderr alınamadı".to_string())?;
     let mut stdin = child.stdin.take().ok_or_else(|| "stdin alınamadı".to_string())?;
 
+    // SDK ana makinesi el sıkışması: CLI'ye kontrol protokolünü konuştuğumuzu
+    // bildirir. Yanıtı (`control_response`) stdout tarafında yok sayarız.
+    let initialize = json!({
+        "type": "control_request",
+        "request_id": "initialize-1",
+        "request": {"subtype": "initialize", "hooks": {}, "sdkMcpServers": []}
+    });
     let initial = json!({
         "type": "user",
         "message": {

@@ -34,7 +34,6 @@ function primaryLine(input: unknown): string {
 
 export function PermissionDialog({ request, session, queued, onDecide }: PermissionDialogProps) {
   const [reason, setReason] = useState("");
-  const hasAlways = request.suggestions.length > 0;
   const headline = primaryLine(request.input);
   const detail = inputText(request.input);
 
@@ -47,16 +46,11 @@ export function PermissionDialog({ request, session, queued, onDecide }: Permiss
       footer={
         <>
           <button className="ghost-btn lg" onClick={() => onDecide("deny", reason.trim() || undefined)}>
-            Reddet
+            Hayır
           </button>
-          <button className="secondary-btn" onClick={() => onDecide("allow")}>
-            Bu kez izin ver
+          <button className="primary-btn" onClick={() => onDecide("allow")}>
+            Evet
           </button>
-          {hasAlways ? (
-            <button className="primary-btn" onClick={() => onDecide("always")}>
-              Her zaman izin ver
-            </button>
-          ) : null}
         </>
       }
     >
@@ -98,10 +92,7 @@ export function PermissionDialog({ request, session, queued, onDecide }: Permiss
         </label>
 
         <div className="permission-hint">
-          {hasAlways
-            ? "“Her zaman izin ver” bu araç için Claude'un önerdiği kuralı oturuma ekler. "
-            : "“Bu kez izin ver” yalnızca bu çağrı için geçerlidir. "}
-          Pencereyi kapatmak reddetmek anlamına gelir.
+          “Evet” yalnızca bu çağrı için geçerlidir. Pencereyi kapatmak reddetmek anlamına gelir.
           {queued > 0 ? ` · ${queued} onay daha bekliyor` : ""}
         </div>
       </div>
