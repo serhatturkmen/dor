@@ -1,5 +1,5 @@
 import type { CompanyRun, CompanyStage } from "../types";
-import { STAGE_LABEL, STAGE_ORDER } from "../company";
+import { STAGE_LABEL, STAGE_ORDER, STAGE_ROLE } from "../company";
 import { IconSpark, IconStop } from "./Icons";
 
 interface CompanyBarProps {
@@ -44,6 +44,8 @@ export function CompanyBar({ run, onStop, onResume }: CompanyBarProps) {
   const active = STAGE_INDEX[run.stage] ?? -1;
   const done = run.status === "done";
   const failed = run.status === "error";
+  // Hata, aşama korunarak kaydedilir; böylece aynı ajan sürdürülebilir.
+  const resumable = run.status === "paused" || (failed && STAGE_ROLE[run.stage] !== null);
   const total = run.taskTotal || run.tasks.length;
   const showTask = total > 0 && (run.stage === "assign" || planDone);
 
@@ -90,8 +92,16 @@ export function CompanyBar({ run, onStop, onResume }: CompanyBarProps) {
             Durdur
           </button>
         ) : null}
-        {run.status === "paused" ? (
-          <button className="ghost-btn" onClick={onResume}>
+        {resumable ? (
+          <button
+            className="ghost-btn"
+            onClick={onResume}
+            title={
+              failed
+                ? "Hata alan ajanı kaldığı yerden sürdür"
+                : "Duraklatılan çalışmayı sürdür"
+            }
+          >
             Sürdür
           </button>
         ) : null}

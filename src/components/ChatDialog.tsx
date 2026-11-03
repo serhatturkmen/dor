@@ -203,6 +203,10 @@ export function ChatDialog({
           setItems((prev) => finalizeAssistant(prev, event.text || "", event.tools));
           scrollToBottom();
           break;
+        case "retrying":
+          setIsRunning(true);
+          setStatusNote(event.text || "Model dolu; yeniden deneniyor…");
+          break;
         case "result":
           setIsRunning(false);
           setStatusNote("");

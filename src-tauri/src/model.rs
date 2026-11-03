@@ -225,6 +225,8 @@ pub struct UsageSnapshot {
     pub budget: u64,
     pub command_text: String,
     pub updated_at: f64,
+    /// Sağlayıcı Evren LLM mi? Kalan göstergesi buna göre düzenlenir.
+    pub is_evren: bool,
     /// Evren LLM'in `/v1/quota` ucundan okunan kalan günlük token.
     pub quota_remaining: Option<u64>,
     /// Evren'in günlük kota üst sınırı (bilinmiyorsa 15M varsayılanı).

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -486,6 +487,52 @@ fn emit(app: &AppHandle, payload: Value) {
     let _ = app.emit("runner://event", payload);
 }
 
+/// Model sağlayıcısı geçici olarak dolu/meşgulse oturum ölmesin diye
+/// bu süre boyunca aynı mesaj yeniden denenir.
+const RETRY_WINDOW: Duration = Duration::from_secs(30);
+/// İki deneme arasındaki bekleme.
+const RETRY_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Sağlayıcının "model dolu / aşırı yük" benzeri geçici hatası mı?
+/// Kalıcı hatalar (bağlam taşması, kimlik doğrulama, kota bitmesi) denenmez.
+fn retryable_model_error(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    const PERMANENT: &[&str] = &[
+        "context_length",
+        "context length",
+        "prompt is too long",
+        "maximum context",
+        "invalid api key",
+        "authentication_error",
+        "permission_error",
+        "insufficient",
+    ];
+    if PERMANENT.iter().any(|p| lower.contains(p)) {
+        return false;
+    }
+    const TRANSIENT: &[&str] = &[
+        "overloaded",
+        "rate_limit",
+        "rate limit",
+        "too many requests",
+        "429",
+        "529",
+        "at capacity",
+        "capacity",
+        "model is full",
+        "model_full",
+        "model dolu",
+        "temporarily unavailable",
+        "try again later",
+        "server is busy",
+        "sunucu meşgul",
+        "sunucu dolu",
+        "yoğun",
+        "aşırı yük",
+    ];
+    TRANSIENT.iter().any(|p| lower.contains(p))
+}
+
 pub fn spawn(
     app: AppHandle,
     runners: Runners,
@@ -630,24 +677,111 @@ pub fn spawn(
         let app = app.clone();
         let sid = session.id.clone();
         let runner = runner.clone();
+        let retry_prompt = prompt.clone();
         thread::spawn(move || {
             let reader = BufReader::new(stdout);
             let mut buffer = String::new();
             let mut totals = UsageTotals::default();
             let mut cost = 0.0f64;
+            // Tur içinde asistan/araç çıktısı üretildiyse aynı mesajı yeniden
+            // göndermek bağlamı çoğaltır; bu durumda yeniden denemeyiz.
+            let mut had_output = false;
+            let mut retry_deadline: Option<Instant> = None;
+            let mut retry_attempt = 0u32;
+            let mut unsent_error: Option<String> = None;
 
             for line in reader.lines().map_while(Result::ok) {
                 let line = line.trim();
                 if line.is_empty() {
                     continue;
                 }
-                let Ok(value) = serde_json::from_str::<Value>(line) else {
+                let Ok(mut value) = serde_json::from_str::<Value>(line) else {
                     continue;
                 };
+                let kind = value
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if kind == "assistant" || kind == "stream_event" {
+                    had_output = true;
+                }
+
+                if kind == "result" {
+                    let is_error = value
+                        .get("is_error")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let text = value
+                        .get("result")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    if is_error && !had_output && retryable_model_error(&text) {
+                        let deadline = *retry_deadline
+                            .get_or_insert_with(|| Instant::now() + RETRY_WINDOW);
+                        let now = Instant::now();
+                        if now < deadline {
+                            retry_attempt += 1;
+                            let wait = RETRY_INTERVAL.min(deadline - now);
+                            emit(
+                                &app,
+                                json!({
+                                    "sessionId": sid,
+                                    "kind": "retrying",
+                                    "text": format!(
+                                        "Model dolu; {}. deneme {} sn içinde yapılacak",
+                                        retry_attempt,
+                                        wait.as_secs().max(1)
+                                    ),
+                                }),
+                            );
+                            // Önceki denemeden kalan kısmi metni at, aynı mesajı tekrar gönder.
+                            buffer.clear();
+                            had_output = false;
+                            thread::sleep(wait);
+                            let payload = json!({
+                                "type": "user",
+                                "message": {
+                                    "role": "user",
+                                    "content": [{"type": "text", "text": retry_prompt.clone()}]
+                                }
+                            });
+                            if write_stdin(&runner, &payload).is_err() {
+                                unsent_error = Some(text.clone());
+                                break;
+                            }
+                            continue;
+                        }
+                        // 30 saniyelik pencere doldu; hatayı kullanıcıya bildir.
+                        if let Some(obj) = value.as_object_mut() {
+                            obj.insert(
+                                "result".to_string(),
+                                json!(format!("{text} (30 sn boyunca yeniden denendi)")),
+                            );
+                        }
+                    }
+                }
+
                 handle_stream_value(&app, &sid, &runner, &value, &mut buffer, &mut totals, &mut cost);
-                if value.get("type").and_then(|v| v.as_str()) == Some("result") {
+                if kind == "result" {
                     // Tur tamamlandı; stdin kapanınca CLI temiz biçimde çıkar.
                     close_stdin(&runner);
+                }
+            }
+
+            if let Some(text) = unsent_error {
+                emit(
+                    &app,
+                    json!({
+                        "sessionId": sid,
+                        "kind": "error",
+                        "text": format!("{text} (yeniden deneme gönderilemedi)"),
+                    }),
+                );
+                if let Ok(mut guard) = runner.lock() {
+                    guard.stdin.take();
+                    let _ = guard.child.kill();
                 }
             }
 
@@ -1166,6 +1300,23 @@ pub fn cleanup_stale(runners: &Runners) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transient_model_errors_are_retryable() {
+        assert!(retryable_model_error(
+            "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}"
+        ));
+        assert!(retryable_model_error("429 Too Many Requests"));
+        assert!(retryable_model_error("Model dolu, lütfen sonra tekrar deneyin"));
+        assert!(retryable_model_error("The model is currently at capacity"));
+
+        // Kalıcı hatalar yeniden denenmemeli.
+        assert!(!retryable_model_error("Prompt is too long"));
+        assert!(!retryable_model_error("context_length_exceeded"));
+        assert!(!retryable_model_error("insufficient_quota"));
+        assert!(!retryable_model_error("Invalid API key"));
+        assert!(!retryable_model_error("normal bir yanıt"));
+    }
 
     #[test]
     fn terminal_run_captures_output_and_code() {

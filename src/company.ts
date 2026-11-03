@@ -287,15 +287,16 @@ export function nextCompanyState(
         };
       }
       if (verdict === "fail") {
-        return { ...base, stage: "error", status: "error", message: "CEO brifingi oluşturulamadı." };
+        // Aşama korunur; "Sürdür" aynı ajanı yeniden çalıştırır.
+        return { ...base, status: "error", message: "CEO brifingi oluşturulamadı." };
       }
       return { ...base, stage: "po", message: "Ürün sahibi projeyi keşfediyor ve planı çıkarıyor…" };
 
     case "po": {
       if (verdict === "fail") {
+        // Aşama korunur; "Sürdür" ürün sahibini yeniden çalıştırır.
         return {
           ...base,
-          stage: "error",
           status: "error",
           message:
             run.stage === "assign"
@@ -323,7 +324,6 @@ export function nextCompanyState(
               }
             : {
                 ...base,
-                stage: "error",
                 status: "error",
                 message: "Ürün sahibi görev listesi üretemedi.",
               };

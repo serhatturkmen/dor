@@ -40,6 +40,8 @@ pub struct UsageState {
     cmd_text: String,
     quota: Option<Quota>,
     quota_at: f64,
+    /// Önbelleğin hangi sağlayıcı/belirteç için olduğu.
+    quota_key: String,
 }
 
 pub type UsageCache = Arc<Mutex<UsageState>>;
@@ -122,6 +124,7 @@ pub fn snapshot(cache: &UsageCache, settings: &Settings) -> UsageSnapshot {
     let mut snap = UsageSnapshot {
         budget: settings.daily_budget_tokens,
         updated_at: chrono::Utc::now().timestamp_millis() as f64 / 1000.0,
+        is_evren: is_evren_provider(settings),
         ..Default::default()
     };
 
@@ -209,13 +212,26 @@ pub fn snapshot(cache: &UsageCache, settings: &Settings) -> UsageSnapshot {
 /// Sağlayıcı Evren LLM ise gerçek kalan kotayı `/v1/quota` ucundan okur.
 /// Sonuç, gereksiz istek atmamak için kısa süre önbellekte tutulur.
 fn quota_snapshot(cache: &UsageCache, settings: &Settings, now: f64) -> Option<Quota> {
-    let (base, token) = evren_credentials(settings)?;
+    if !is_evren_provider(settings) {
+        return None;
+    }
+    let Some((base, token)) = evren_credentials(settings) else {
+        return Some(Quota {
+            error: "ANTHROPIC_AUTH_TOKEN girilmemiş".into(),
+            ..Default::default()
+        });
+    };
+
+    // Sağlayıcı adresi ya da belirteç değişince eski kota gösterilmesin.
+    let key = format!("{base}\u{0}{token}");
 
     if let Ok(guard) = cache.lock() {
-        if let Some(quota) = &guard.quota {
-            let ttl = if quota.error.is_empty() { 15.0 } else { 60.0 };
-            if now - guard.quota_at < ttl {
-                return Some(quota.clone());
+        if guard.quota_key == key {
+            if let Some(quota) = &guard.quota {
+                let ttl = if quota.error.is_empty() { 15.0 } else { 60.0 };
+                if now - guard.quota_at < ttl {
+                    return Some(quota.clone());
+                }
             }
         }
     }
@@ -224,8 +240,18 @@ fn quota_snapshot(cache: &UsageCache, settings: &Settings, now: f64) -> Option<Q
     if let Ok(mut guard) = cache.lock() {
         guard.quota = Some(quota.clone());
         guard.quota_at = now;
+        guard.quota_key = key;
     }
     Some(quota)
+}
+
+/// `ANTHROPIC_BASE_URL` Evren sunucusunu gösteriyor mu?
+fn is_evren_provider(settings: &Settings) -> bool {
+    settings
+        .env_extra
+        .get("ANTHROPIC_BASE_URL")
+        .map(|base| base.trim().to_lowercase().contains("evren"))
+        .unwrap_or(false)
 }
 
 fn evren_credentials(settings: &Settings) -> Option<(String, String)> {
@@ -234,7 +260,7 @@ fn evren_credentials(settings: &Settings) -> Option<(String, String)> {
         .get("ANTHROPIC_BASE_URL")?
         .trim()
         .to_string();
-    if base.is_empty() || !base.to_lowercase().contains("evren") {
+    if !is_evren_provider(settings) {
         return None;
     }
     let token = settings

@@ -224,6 +224,7 @@ export function demoUsage(): UsageSnapshot {
     budget: 2_000_000,
     commandText: "",
     updatedAt: now(),
+    isEvren: false,
     quotaRemaining: null,
     quotaLimit: null,
     quotaResetAt: "",

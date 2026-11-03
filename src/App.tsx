@@ -374,6 +374,15 @@ export default function App() {
             );
           }
           break;
+        case "retrying":
+          // Sağlayıcı geçici olarak dolu; oturum çalışmaya devam ediyor.
+          updateSession(id, (session) => ({
+            ...session,
+            status: "running",
+            lastPreview: event.text || session.lastPreview,
+            lastActivity: now(),
+          }));
+          break;
         case "result":
           setApprovals((prev) => prev.filter((item) => item.sessionId !== id));
           updateSession(id, (session) => ({
@@ -1115,8 +1124,9 @@ export default function App() {
                 item.page === run.page
                   ? {
                       ...item,
+                      // Aşama korunur: "Sürdür" aynı ajanın kaldığı yeri
+                      // yeniden çalıştırır ve döngü buradan devam eder.
                       status: "error",
-                      stage: "error",
                       message: `${ROLE_META[role].short} hata verdi: ${reason}`,
                       updatedAt: now(),
                     }
@@ -1211,15 +1221,20 @@ export default function App() {
     [companyPreparing, runCompanyStage, running, showToast],
   );
 
-  /** Duraklatılmış şirket çalışmasını kaldığı aşamadan sürdürür. */
+  /**
+   * Duraklatılmış ya da hata almış şirket çalışmasını kaldığı aşamadan
+   * sürdürür. Hata durumunda aşama korunduğu için aynı ajan yeniden çalışır.
+   */
   const resumeCompany = useCallback(() => {
     const current = stateRef.current;
     const run = (current?.companies ?? []).find((item) => item.page === current?.activePage);
     if (!run || run.stage === "done" || run.stage === "error") return;
+    const role = STAGE_ROLE[run.stage];
+    if (!role) return;
     const next: CompanyRun = {
       ...run,
       status: "running",
-      message: "Kaldığı yerden devam ediyor…",
+      message: `${ROLE_META[role].short} kaldığı yerden devam ediyor…`,
       updatedAt: now(),
     };
     setState((prev) =>
@@ -1232,7 +1247,11 @@ export default function App() {
           }
         : prev,
     );
-    companyAdvanced.current.clear();
+    // Yalnızca bu portalın aşama anahtarlarını sıfırla; diğer portallar
+    // kendi akışlarını yinelenmeden sürdürsün.
+    for (const key of companyAdvanced.current) {
+      if (key.startsWith(`${run.id}:`)) companyAdvanced.current.delete(key);
+    }
     window.setTimeout(() => void runCompanyStage(next), 400);
   }, [runCompanyStage]);
 

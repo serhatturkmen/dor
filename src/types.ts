@@ -175,6 +175,8 @@ export interface UsageSnapshot {
   budget: number;
   commandText: string;
   updatedAt: number;
+  /** Sağlayıcı Evren LLM mi? Kalan göstergesi buna göre düzenlenir. */
+  isEvren: boolean;
   /** Evren LLM'in `/v1/quota` ucundan okunan kalan günlük token. */
   quotaRemaining: number | null;
   /** Evren günlük kota üst sınırı. */
@@ -235,6 +237,7 @@ export interface RunnerEvent {
     | "tool"
     | "assistant"
     | "result"
+    | "retrying"
     | "permission_request"
     | "error"
     | "stderr"

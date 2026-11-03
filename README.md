@@ -218,7 +218,7 @@ Değişkenler her mesajda yeni başlatılan `claude` sürecine ve *Terminalde s�
 
 Anthropic kullanım API'si kullanılmaz. Yerel modda bugünkü transkriptlerdeki `usage` alanları toplanır ve ayarlardaki **günlük token bütçesine** oranlanır. Alternatif olarak Ayarlar → Kullanım bölümünden bir kabuk komutu tanımlayıp çıktısını rozet ipucunda gösterebilirsin.
 
-Sağlayıcı **Evren LLM** ise (`ANTHROPIC_BASE_URL` evren sunucusunu gösteriyorsa) üst şerit yerel tahmini bırakır ve kalan kotayı doğrudan `GET /v1/quota` ucundan okur; aynı değer yanıtlardaki `x-evren-daily-remaining-tokens` başlığında da gelir. Kota okunamazsa yerel bütçe tahminine dönülür ve nedeni rozet ipucunda görünür.
+Sağlayıcı **Evren LLM** ise (`ANTHROPIC_BASE_URL` evren sunucusunu gösteriyorsa) üst şerit yerel tahmini bırakır ve kalan kotayı doğrudan `GET /v1/quota` ucundan okur; aynı değer yanıtlardaki `x-evren-daily-remaining-tokens` başlığında da gelir. Kota okunamazsa KALAN göstergesi yerel bütçeyi kalan sanmaz; değer göstermez ve nedeni rozet ipucunda görünür.
 
 ## Dosya konumları
 

@@ -61,18 +61,21 @@ export function TopBar({ usage, onNew, onSettings, onUpdate, updatePhase }: TopB
     return () => window.clearInterval(timer);
   }, []);
 
+  const isEvren = !!usage?.isEvren;
+  // Evren seçiliyken yerel bütçe tahmini "kalan" sayılmaz; gerçek kota
+  // okunamadıysa değer bilinmiyordur.
+  const hasQuota = !!usage && usage.quotaRemaining != null;
+  const quotaPercent =
+    usage && hasQuota && usage.quotaLimit && usage.quotaLimit > 0
+      ? Math.round(Math.min(1, usage.quotaRemaining! / usage.quotaLimit) * 100)
+      : null;
+
   const percent = useMemo(() => {
     if (!usage) return 0;
-    // Evren LLM kotası okunabildiyse yerel bütçe tahmini yerine gerçek
-    // kalan token oranı gösterilir.
-    if (usage.quotaRemaining != null && usage.quotaLimit && usage.quotaLimit > 0) {
-      return Math.round(Math.min(1, usage.quotaRemaining / usage.quotaLimit) * 100);
-    }
+    if (isEvren) return quotaPercent ?? 0;
     if (usage.budget <= 0) return 0;
     return Math.round((1 - Math.min(1, usage.todayTokens / usage.budget)) * 100);
-  }, [usage]);
-
-  const hasQuota = !!usage && usage.quotaRemaining != null && !!usage.quotaLimit;
+  }, [isEvren, quotaPercent, usage]);
 
   const win = IS_TAURI ? getCurrentWindow() : null;
 
@@ -120,10 +123,12 @@ export function TopBar({ usage, onNew, onSettings, onUpdate, updatePhase }: TopB
           title={
             usage
               ? [
-                  usage.quotaRemaining != null
-                    ? usage.quotaLimit
-                      ? `Evren kotası: ${fmtInt(usage.quotaRemaining)} / ${fmtInt(usage.quotaLimit)} token kaldı`
-                      : `Evren kotası: ${fmtInt(usage.quotaRemaining)} token kaldı`
+                  isEvren
+                    ? usage.quotaRemaining != null
+                      ? usage.quotaLimit
+                        ? `Evren kotası: ${fmtInt(usage.quotaRemaining)} / ${fmtInt(usage.quotaLimit)} token kaldı`
+                        : `Evren kotası: ${fmtInt(usage.quotaRemaining)} token kaldı`
+                      : "Evren kotası okunamadı"
                     : "",
                   usage.quotaResetAt ? `Sıfırlanma: ${usage.quotaResetAt}` : "",
                   usage.quotaError ? `Kota okunamadı: ${usage.quotaError}` : "",
@@ -139,13 +144,19 @@ export function TopBar({ usage, onNew, onSettings, onUpdate, updatePhase }: TopB
         >
           <UsageRing percent={percent} />
           <div className="chip-text">
-            <span className="chip-title">KALAN</span>
-            <span className="chip-value">{usage ? `${percent}%` : "—"}</span>
+            <span className="chip-title">{isEvren ? "KALAN KOTA" : "KALAN"}</span>
+            <span className="chip-value">
+              {usage ? (isEvren ? (quotaPercent != null ? `${quotaPercent}%` : "—") : `${percent}%`) : "—"}
+            </span>
           </div>
           <span className="chip-sub">
             {usage
-              ? hasQuota
-                ? `${fmtTokens(usage.quotaRemaining!)} kaldı · ${fmtTokens(usage.quotaLimit!)}`
+              ? isEvren
+                ? hasQuota
+                  ? usage.quotaLimit
+                    ? `${fmtTokens(usage.quotaRemaining!)} kaldı · ${fmtTokens(usage.quotaLimit)}`
+                    : `${fmtTokens(usage.quotaRemaining!)} token kaldı`
+                  : "kota okunamadı"
                 : `${fmtTokens(usage.todayTokens)} / ${fmtTokens(usage.budget)}`
               : "token"}
           </span>
