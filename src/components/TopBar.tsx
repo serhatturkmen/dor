@@ -62,9 +62,17 @@ export function TopBar({ usage, onNew, onSettings, onUpdate, updatePhase }: TopB
   }, []);
 
   const percent = useMemo(() => {
-    if (!usage || usage.budget <= 0) return 0;
+    if (!usage) return 0;
+    // Evren LLM kotası okunabildiyse yerel bütçe tahmini yerine gerçek
+    // kalan token oranı gösterilir.
+    if (usage.quotaRemaining != null && usage.quotaLimit && usage.quotaLimit > 0) {
+      return Math.round(Math.min(1, usage.quotaRemaining / usage.quotaLimit) * 100);
+    }
+    if (usage.budget <= 0) return 0;
     return Math.round((1 - Math.min(1, usage.todayTokens / usage.budget)) * 100);
   }, [usage]);
+
+  const hasQuota = !!usage && usage.quotaRemaining != null && !!usage.quotaLimit;
 
   const win = IS_TAURI ? getCurrentWindow() : null;
 
@@ -112,7 +120,14 @@ export function TopBar({ usage, onNew, onSettings, onUpdate, updatePhase }: TopB
           title={
             usage
               ? [
-                  `Bugün: ${fmtInt(usage.todayTokens)} token`,
+                  usage.quotaRemaining != null
+                    ? usage.quotaLimit
+                      ? `Evren kotası: ${fmtInt(usage.quotaRemaining)} / ${fmtInt(usage.quotaLimit)} token kaldı`
+                      : `Evren kotası: ${fmtInt(usage.quotaRemaining)} token kaldı`
+                    : "",
+                  usage.quotaResetAt ? `Sıfırlanma: ${usage.quotaResetAt}` : "",
+                  usage.quotaError ? `Kota okunamadı: ${usage.quotaError}` : "",
+                  `Bugün (yerel): ${fmtInt(usage.todayTokens)} token`,
                   `Girdi: ${fmtInt(usage.todayInput)} · Çıktı: ${fmtInt(usage.todayOutput)}`,
                   `Günlük bütçe: ${fmtInt(usage.budget)} token`,
                   usage.commandText ? `Komut: ${usage.commandText}` : "",
@@ -128,7 +143,11 @@ export function TopBar({ usage, onNew, onSettings, onUpdate, updatePhase }: TopB
             <span className="chip-value">{usage ? `${percent}%` : "—"}</span>
           </div>
           <span className="chip-sub">
-            {usage ? `${fmtTokens(usage.todayTokens)} / ${fmtTokens(usage.budget)}` : "token"}
+            {usage
+              ? hasQuota
+                ? `${fmtTokens(usage.quotaRemaining!)} kaldı · ${fmtTokens(usage.quotaLimit!)}`
+                : `${fmtTokens(usage.todayTokens)} / ${fmtTokens(usage.budget)}`
+              : "token"}
           </span>
         </div>
 

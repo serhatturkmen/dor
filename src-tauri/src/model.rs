@@ -225,4 +225,12 @@ pub struct UsageSnapshot {
     pub budget: u64,
     pub command_text: String,
     pub updated_at: f64,
+    /// Evren LLM'in `/v1/quota` ucundan okunan kalan günlük token.
+    pub quota_remaining: Option<u64>,
+    /// Evren'in günlük kota üst sınırı (bilinmiyorsa 15M varsayılanı).
+    pub quota_limit: Option<u64>,
+    /// Kotanın sıfırlanma zamanı (API'nin döndürdüğü biçimde).
+    pub quota_reset_at: String,
+    /// Kota okunamadıysa kısa hata metni.
+    pub quota_error: String,
 }

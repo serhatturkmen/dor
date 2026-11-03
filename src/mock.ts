@@ -224,6 +224,10 @@ export function demoUsage(): UsageSnapshot {
     budget: 2_000_000,
     commandText: "",
     updatedAt: now(),
+    quotaRemaining: null,
+    quotaLimit: null,
+    quotaResetAt: "",
+    quotaError: "",
   };
 }
 

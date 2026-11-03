@@ -86,6 +86,8 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
       for (const key of PROVIDER_KEYS) delete env[key];
       if (preset === "evren") Object.assign(env, EVREN_PRESET);
     });
+    // Evren'in belgelenmiş günlük kotası; kota ucu okunamazsa yedek olarak kullanılır.
+    if (preset === "evren") patch("dailyBudgetTokens", 15_000_000);
   };
 
   const parseEnv = (text: string): Record<string, string> | null => {
@@ -482,6 +484,8 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                   </select>
                   <span className="field-hint">
                     Yerel mod, ~/.claude/projects altındaki transkriptlerdeki token kullanımını toplar.
+                    Sağlayıcı Evren LLM ise kalan kota otomatik olarak <code>/v1/quota</code> ucundan
+                    okunur ve üst çubukta gerçek değer gösterilir.
                   </span>
                 </label>
                 <label className="field">

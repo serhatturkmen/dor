@@ -175,6 +175,14 @@ export interface UsageSnapshot {
   budget: number;
   commandText: string;
   updatedAt: number;
+  /** Evren LLM'in `/v1/quota` ucundan okunan kalan günlük token. */
+  quotaRemaining: number | null;
+  /** Evren günlük kota üst sınırı. */
+  quotaLimit: number | null;
+  /** Kotanın sıfırlanma zamanı. */
+  quotaResetAt: string;
+  /** Kota okunamadıysa kısa hata metni. */
+  quotaError: string;
 }
 
 export interface GitInfo {

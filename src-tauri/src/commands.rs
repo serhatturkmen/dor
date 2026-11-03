@@ -71,8 +71,15 @@ pub fn discover_sessions(settings: Settings) -> Vec<DiscoveredSession> {
 }
 
 #[tauri::command]
-pub fn usage_snapshot(state: State<'_, AppState>, settings: Settings) -> UsageSnapshot {
-    usage::snapshot(&state.usage, &settings)
+pub async fn usage_snapshot(
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> Result<UsageSnapshot, String> {
+    // Evren kota isteği ağ bekleyebilir; ana iş parçacığını bloklamayalım.
+    let cache = state.usage.clone();
+    tauri::async_runtime::spawn_blocking(move || usage::snapshot(&cache, &settings))
+        .await
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]

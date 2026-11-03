@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
-use std::io::{BufRead, BufReader};
-use std::process::Command;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use chrono::Datelike;
@@ -9,6 +9,10 @@ use serde_json::Value;
 
 use crate::claude;
 use crate::model::{Settings, UsageSnapshot};
+
+/// Evren LLM'in belgelenmiş günlük kota üst sınırı. API sınırı ayrıca
+/// döndürmezse yüzde hesabında bu değer kullanılır.
+const EVREN_DAILY_LIMIT: u64 = 15_000_000;
 
 #[derive(Clone)]
 struct CacheEntry {
@@ -21,11 +25,21 @@ struct CacheEntry {
     total: u64,
 }
 
+#[derive(Debug, Clone, Default)]
+struct Quota {
+    remaining: Option<u64>,
+    limit: Option<u64>,
+    reset_at: String,
+    error: String,
+}
+
 #[derive(Default)]
 pub struct UsageState {
     files: HashMap<String, CacheEntry>,
     last_cmd: f64,
     cmd_text: String,
+    quota: Option<Quota>,
+    quota_at: f64,
 }
 
 pub type UsageCache = Arc<Mutex<UsageState>>;
@@ -179,8 +193,323 @@ pub fn snapshot(cache: &UsageCache, settings: &Settings) -> UsageSnapshot {
         }
     }
 
+    if let Some(quota) = quota_snapshot(cache, settings, snap.updated_at) {
+        snap.quota_remaining = quota.remaining;
+        snap.quota_limit = quota
+            .limit
+            .or_else(|| quota.remaining.map(|_| EVREN_DAILY_LIMIT));
+        snap.quota_reset_at = quota.reset_at;
+        snap.quota_error = quota.error;
+    }
+
     snap.today_tokens = snap.today_input + snap.today_output;
     snap
+}
+
+/// Sağlayıcı Evren LLM ise gerçek kalan kotayı `/v1/quota` ucundan okur.
+/// Sonuç, gereksiz istek atmamak için kısa süre önbellekte tutulur.
+fn quota_snapshot(cache: &UsageCache, settings: &Settings, now: f64) -> Option<Quota> {
+    let (base, token) = evren_credentials(settings)?;
+
+    if let Ok(guard) = cache.lock() {
+        if let Some(quota) = &guard.quota {
+            let ttl = if quota.error.is_empty() { 15.0 } else { 60.0 };
+            if now - guard.quota_at < ttl {
+                return Some(quota.clone());
+            }
+        }
+    }
+
+    let quota = fetch_evren_quota(&base, &token);
+    if let Ok(mut guard) = cache.lock() {
+        guard.quota = Some(quota.clone());
+        guard.quota_at = now;
+    }
+    Some(quota)
+}
+
+fn evren_credentials(settings: &Settings) -> Option<(String, String)> {
+    let base = settings
+        .env_extra
+        .get("ANTHROPIC_BASE_URL")?
+        .trim()
+        .to_string();
+    if base.is_empty() || !base.to_lowercase().contains("evren") {
+        return None;
+    }
+    let token = settings
+        .env_extra
+        .get("ANTHROPIC_AUTH_TOKEN")
+        .or_else(|| settings.env_extra.get("ANTHROPIC_API_KEY"))
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())?;
+    Some((base, token))
+}
+
+fn quota_url(base: &str) -> String {
+    let base = base.trim_end_matches('/');
+    let base = if base.starts_with("http://") || base.starts_with("https://") {
+        base.to_string()
+    } else {
+        format!("https://{base}")
+    };
+    if base.ends_with("/v1") {
+        format!("{base}/quota")
+    } else {
+        format!("{base}/v1/quota")
+    }
+}
+
+fn escape_curl(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "")
+        .replace('\r', "")
+}
+
+fn fetch_evren_quota(base: &str, token: &str) -> Quota {
+    let url = quota_url(base);
+    // Belirteci süreç argümanlarında göstermemek için curl yapılandırması
+    // stdin üzerinden verilir.
+    let config = format!(
+        "url = \"{}\"\nheader = \"Authorization: Bearer {}\"\nheader = \"x-api-key: {}\"\nheader = \"anthropic-version: 2023-06-01\"\n",
+        escape_curl(&url),
+        escape_curl(token),
+        escape_curl(token)
+    );
+
+    let mut child = match Command::new("curl")
+        .args([
+            "--silent",
+            "--show-error",
+            "--fail-with-body",
+            "--max-time",
+            "8",
+            "--include",
+            "--config",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(err) => {
+            return Quota {
+                error: format!("curl çalıştırılamadı: {err}"),
+                ..Default::default()
+            }
+        }
+    };
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(config.as_bytes());
+    }
+
+    let output = match child.wait_with_output() {
+        Ok(output) => output,
+        Err(err) => {
+            return Quota {
+                error: format!("kota isteği okunamadı: {err}"),
+                ..Default::default()
+            }
+        }
+    };
+
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (headers, body) = split_http_response(&text);
+    let mut quota = Quota::default();
+
+    // Kalan değer her yanıtta başlıkta da gelir.
+    if let Some(value) = header_value(headers, "x-evren-daily-remaining-tokens") {
+        quota.remaining = value.trim().parse().ok();
+    }
+
+    if let Ok(json) = serde_json::from_str::<Value>(body.trim()) {
+        quota.remaining = quota_remaining_number(&json).or(quota.remaining);
+        quota.limit = quota_limit_number(&json);
+        quota.reset_at = quota_reset_string(&json);
+    }
+
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        quota.error = if message.is_empty() {
+            format!("kota isteği başarısız (kod {:?})", output.status.code())
+        } else {
+            message.chars().take(160).collect()
+        };
+    }
+
+    quota
+}
+
+/// Başlık bloğunu gövdeden ayırır; yönlendirme/100-continue bloklarını atlar.
+fn split_http_response(text: &str) -> (&str, &str) {
+    let mut cursor = 0usize;
+    loop {
+        let rest = &text[cursor..];
+        let (pos, sep) = match (rest.find("\r\n\r\n"), rest.find("\n\n")) {
+            (Some(a), Some(b)) if a <= b => (a, 4),
+            (Some(_), Some(b)) => (b, 2),
+            (Some(a), None) => (a, 4),
+            (None, Some(b)) => (b, 2),
+            (None, None) => return (text, ""),
+        };
+        let block_start = rest[..pos].trim_start();
+        if !block_start.starts_with("HTTP/") {
+            return (&text[..cursor + pos], &text[cursor + pos + sep..]);
+        }
+        cursor += pos + sep;
+        if !text[cursor..].trim_start().starts_with("HTTP/") {
+            return (&text[..cursor], &text[cursor..]);
+        }
+    }
+}
+
+fn header_value<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+    headers.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.trim().eq_ignore_ascii_case(name).then(|| value.trim())
+    })
+}
+
+fn json_entries(value: &Value, numbers: &mut Vec<(String, u64)>, strings: &mut Vec<(String, String)>) {
+    match value {
+        Value::Object(map) => {
+            for (key, item) in map {
+                let key = key.to_lowercase();
+                if let Some(number) = item.as_u64() {
+                    numbers.push((key.clone(), number));
+                } else if let Some(float) = item.as_f64() {
+                    if float >= 0.0 {
+                        numbers.push((key.clone(), float.round() as u64));
+                    }
+                }
+                if let Some(text) = item.as_str() {
+                    strings.push((key, text.to_string()));
+                }
+                json_entries(item, numbers, strings);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                json_entries(item, numbers, strings);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn quota_remaining_number(value: &Value) -> Option<u64> {
+    let (mut numbers, mut strings) = (Vec::new(), Vec::new());
+    json_entries(value, &mut numbers, &mut strings);
+    for wanted in [
+        "remaining_tokens",
+        "daily_remaining_tokens",
+        "remaining_token",
+        "remaining_quota",
+        "remaining",
+        "kalan_token",
+    ] {
+        if let Some((_, number)) = numbers.iter().find(|(key, _)| key == wanted) {
+            return Some(*number);
+        }
+    }
+    numbers
+        .iter()
+        .find(|(key, _)| {
+            (key.contains("token") || key.contains("quota") || key.contains("kota"))
+                && (key.contains("remaining") || key.contains("kalan"))
+                && !key.contains("reset")
+        })
+        .map(|(_, number)| *number)
+}
+
+fn quota_limit_number(value: &Value) -> Option<u64> {
+    let (mut numbers, mut strings) = (Vec::new(), Vec::new());
+    json_entries(value, &mut numbers, &mut strings);
+    for wanted in [
+        "daily_limit_tokens",
+        "daily_token_limit",
+        "limit_tokens",
+        "daily_limit",
+        "daily_quota",
+        "quota_limit",
+        "quota_tokens",
+        "total_tokens",
+        "limit",
+    ] {
+        if let Some((_, number)) = numbers.iter().find(|(key, _)| key == wanted) {
+            return Some(*number);
+        }
+    }
+    numbers
+        .iter()
+        .find(|(key, _)| {
+            let quotaish = key.contains("token") || key.contains("quota") || key.contains("kota");
+            let looks_limit = key.contains("limit")
+                || key.contains("total")
+                || key.contains("max")
+                || key.contains("daily");
+            let excluded = key.contains("remaining")
+                || key.contains("kalan")
+                || key.contains("reset")
+                || key.contains("used")
+                || key.contains("spent")
+                || key.contains("consumed")
+                || key.contains("tpm")
+                || key.contains("rpm")
+                || key.contains("minute")
+                || key.contains("request");
+            quotaish && looks_limit && !excluded
+        })
+        .map(|(_, number)| *number)
+}
+
+fn quota_reset_string(value: &Value) -> String {
+    let (mut numbers, mut strings) = (Vec::new(), Vec::new());
+    json_entries(value, &mut numbers, &mut strings);
+    for wanted in [
+        "reset_at",
+        "resets_at",
+        "reset_time",
+        "renew_at",
+        "expires_at",
+        "expiry",
+        "reset",
+    ] {
+        if let Some((_, text)) = strings.iter().find(|(key, _)| key == wanted) {
+            return text.clone();
+        }
+    }
+    if let Some((_, text)) = strings.iter().find(|(key, _)| {
+        key.contains("reset") || key.contains("renew") || key.contains("expire")
+    }) {
+        return text.clone();
+    }
+    if let Some((_, stamp)) = numbers.iter().find(|(key, _)| {
+        key.contains("reset") || key.contains("renew") || key.contains("expire")
+    }) {
+        return format_epoch(*stamp);
+    }
+    String::new()
+}
+
+fn format_epoch(stamp: u64) -> String {
+    // Küçük değerler süre (saniye) olabilir; tarih sanıp göstermeyelim.
+    if stamp < 1_000_000_000 {
+        return String::new();
+    }
+    let secs = if stamp > 10_000_000_000 { stamp / 1000 } else { stamp };
+    if let Some(dt) = chrono::DateTime::from_timestamp(secs as i64, 0) {
+        dt.with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string()
+    } else {
+        String::new()
+    }
 }
 
 fn run_usage_command(command: &str) -> String {

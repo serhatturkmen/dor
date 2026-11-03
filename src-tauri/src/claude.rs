@@ -711,6 +711,26 @@ fn handle_stream_value(
                     }),
                 );
             }
+            // CLI bir aracı onaya hiç sormadan reddettiyse bunu görünür kıl.
+            if value.get("subtype").and_then(|v| v.as_str()) == Some("permission_denied") {
+                let tool = value
+                    .get("tool_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("araç");
+                let reason = value
+                    .get("decision_reason")
+                    .or_else(|| value.get("message"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("istek ekrana ulaşmadı");
+                emit(
+                    app,
+                    json!({
+                        "sessionId": sid,
+                        "kind": "error",
+                        "text": format!("{tool} için izin isteği reddedildi: {reason}"),
+                    }),
+                );
+            }
         }
         "stream_event" => {
             let event = value.get("event").cloned().unwrap_or(Value::Null);

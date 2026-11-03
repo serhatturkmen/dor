@@ -637,6 +637,8 @@ export default function App() {
         state.settings.usageCommand,
         state.settings.dailyBudgetTokens,
         state.settings.projectsDir,
+        // Sağlayıcı (örn. Evren) değişince kullanım kaynağı da değişir.
+        JSON.stringify(state.settings.envExtra || {}),
       ].join("|")
     : "";
 
