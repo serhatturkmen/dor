@@ -46,7 +46,7 @@ export function TerminalDialog({
     setHistory((prev) => [...prev, command]);
     onAppend([`$ ${command}`]);
     try {
-      const result = await api.terminalRun(session.cwd, command, settings);
+      const result = await api.terminalRun(session.id, session.cwd, command, settings);
       const lines = (result.output || "").replace(/\s+$/, "").split("\n");
       const tail = result.code !== 0 ? [`(çıkış kodu ${result.code})`] : [];
       onAppend([...lines, ...tail]);

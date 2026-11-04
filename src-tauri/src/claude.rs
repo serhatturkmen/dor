@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::model::{DiscoveredSession, Message, Session, Settings, TerminalResult, ToolRef};
 use crate::store;
-use crate::{AppState, PendingPermission, Runner, Runners};
+use crate::{AppState, PendingPermission, Runner, Runners, TerminalRuns};
 
 // ---------------------------------------------------------------------------
 //  Yollar
@@ -1169,6 +1170,8 @@ pub fn open_terminal(
 /// Terminal kartından gelen tek seferlik komutu çalıştırır.
 /// Gerçek bir PTY değildir; çıktıyı yakalar ve kartta gösterir.
 pub fn run_terminal(
+    terminals: &TerminalRuns,
+    session_id: &str,
     cwd: &str,
     command: &str,
     env_extra: &BTreeMap<String, String>,
@@ -1192,16 +1195,19 @@ pub fn run_terminal(
         .arg(command)
         .current_dir(&dir);
     apply_env(&mut cmd, env_extra);
+    // Kendi süreç grubunda çalışsın; kart silinince grubun tamamı öldürülür.
+    cmd.process_group(0);
 
-    let output = match cmd.output() {
-        Ok(out) => out,
+    let child = match cmd.spawn() {
+        Ok(child) => child,
         Err(_) => {
             // `timeout` yoksa doğrudan bash ile dene.
             let mut fallback = Command::new("bash");
             fallback.arg("-lc").arg(command).current_dir(&dir);
             apply_env(&mut fallback, env_extra);
-            match fallback.output() {
-                Ok(out) => out,
+            fallback.process_group(0);
+            match fallback.spawn() {
+                Ok(child) => child,
                 Err(err) => {
                     return TerminalResult {
                         output: format!("Komut çalıştırılamadı: {err}"),
@@ -1211,6 +1217,23 @@ pub fn run_terminal(
             }
         }
     };
+
+    let pid = child.id();
+    if let Ok(mut map) = terminals.lock() {
+        map.insert(session_id.to_string(), pid);
+    }
+
+    let output = match child.wait_with_output() {
+        Ok(out) => out,
+        Err(err) => {
+            unregister_terminal(terminals, session_id, pid);
+            return TerminalResult {
+                output: format!("Komut tamamlanamadı: {err}"),
+                code: -1,
+            };
+        }
+    };
+    unregister_terminal(terminals, session_id, pid);
 
     let mut text = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1235,6 +1258,42 @@ pub fn run_terminal(
 
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// Terminal komutu bitince kaydı temizler (kart silinip yeniden çalıştırılmış
+/// olabileceği için yalnızca aynı süreç kimliğini kaldırır).
+fn unregister_terminal(terminals: &TerminalRuns, session_id: &str, pid: u32) {
+    if let Ok(mut map) = terminals.lock() {
+        if map.get(session_id) == Some(&pid) {
+            map.remove(session_id);
+        }
+    }
+}
+
+/// Bir terminal kartında çalışan komutu (alt süreçleriyle birlikte) öldürür.
+/// Kart panodan kaldırıldığında çağrılır. Komut çalışmıyorsa `false` döner.
+pub fn kill_terminal(terminals: &TerminalRuns, session_id: &str) -> bool {
+    let pid = terminals
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(session_id));
+    let Some(pid) = pid else {
+        return false;
+    };
+    // Süreç grubuna önce nazikçe, kısa bir beklemeden sonra zorla sinyal ver.
+    signal_group(pid, "-TERM");
+    thread::sleep(Duration::from_millis(150));
+    signal_group(pid, "-KILL");
+    true
+}
+
+fn signal_group(pid: u32, signal: &str) {
+    // Negatif pid, `process_group(0)` ile oluşturulan grubun tamamını hedefler.
+    let _ = Command::new("kill")
+        .arg(signal)
+        .arg("--")
+        .arg(format!("-{pid}"))
+        .status();
 }
 
 /// Oturumun transkript dosyasını (geçmişini) diskten siler.
@@ -1321,17 +1380,40 @@ mod tests {
     #[test]
     fn terminal_run_captures_output_and_code() {
         let env = BTreeMap::new();
+        let terminals = empty_terminals();
         let dir = std::env::temp_dir().to_string_lossy().to_string();
-        let ok = run_terminal(&dir, "printf 'merhaba'", &env);
+        let ok = run_terminal(&terminals, "kart", &dir, "printf 'merhaba'", &env);
         assert_eq!(ok.output, "merhaba");
         assert_eq!(ok.code, 0);
 
-        let fail = run_terminal(&dir, "exit 7", &env);
+        let fail = run_terminal(&terminals, "kart", &dir, "exit 7", &env);
         assert_eq!(fail.code, 7);
 
-        let empty = run_terminal(&dir, "   ", &env);
+        let empty = run_terminal(&terminals, "kart", &dir, "   ", &env);
         assert!(empty.output.is_empty());
         assert_eq!(empty.code, 0);
+        assert!(terminals.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn kill_terminal_stops_running_command() {
+        let env = BTreeMap::new();
+        let terminals = empty_terminals();
+        let dir = std::env::temp_dir().to_string_lossy().to_string();
+        let runs = terminals.clone();
+        let started = Instant::now();
+        let handle = thread::spawn(move || run_terminal(&runs, "kart", &dir, "sleep 30", &env));
+
+        // Süreç kaydolana kadar kısa bir süre bekle.
+        while terminals.lock().unwrap().is_empty() && started.elapsed() < Duration::from_secs(5)
+        {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(kill_terminal(&terminals, "kart"));
+        let result = handle.join().unwrap();
+        assert_ne!(result.code, 0);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(terminals.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -1481,5 +1563,9 @@ pub fn history(session_id: &str, cwd: &str, settings: &Settings) -> Vec<Message>
 }
 
 pub fn empty_runners() -> Runners {
+    Arc::new(Mutex::new(HashMap::new()))
+}
+
+pub fn empty_terminals() -> TerminalRuns {
     Arc::new(Mutex::new(HashMap::new()))
 }

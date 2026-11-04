@@ -29,9 +29,13 @@ pub struct Runner {
 
 pub type Runners = Arc<Mutex<HashMap<String, Arc<Mutex<Runner>>>>>;
 
+/// Çalışan terminal komutları: kart kimliği → süreç grubu kimliği.
+pub type TerminalRuns = Arc<Mutex<HashMap<String, u32>>>;
+
 pub struct AppState {
     pub runners: Runners,
     pub usage: usage::UsageCache,
+    pub terminals: TerminalRuns,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -42,6 +46,7 @@ pub fn run() {
         .manage(AppState {
             runners: claude::empty_runners(),
             usage: usage::new_cache(),
+            terminals: claude::empty_terminals(),
         })
         .setup(|_app| {
             let _ = std::fs::create_dir_all(store::config_dir());
@@ -64,6 +69,7 @@ pub fn run() {
             commands::company_prepare,
             commands::company_read_file,
             commands::terminal_run,
+            commands::terminal_kill,
             commands::app_version,
             commands::update_check,
             commands::update_git_pull,

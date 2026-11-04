@@ -21,7 +21,7 @@ import type {
   UsageSnapshot,
 } from "./types";
 
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.0.1";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -164,6 +164,7 @@ export const api = {
 
   /** Terminal kartındaki tek seferlik komutu çalıştırır. */
   terminalRun: async (
+    sessionId: string,
     cwd: string,
     command: string,
     settings: Settings,
@@ -172,7 +173,13 @@ export const api = {
       await new Promise((resolve) => window.setTimeout(resolve, 260));
       return { output: `demo$ ${command.trim()}\n(komut tarayıcı önizlemesinde çalıştırılmadı)\n`, code: 0 };
     }
-    return invoke<TerminalResult>("terminal_run", { cwd, command, settings });
+    return invoke<TerminalResult>("terminal_run", { sessionId, cwd, command, settings });
+  },
+
+  /** Kart silinirken çalışan terminal komutunu durdurur. */
+  terminalKill: async (sessionId: string): Promise<boolean> => {
+    if (!IS_TAURI) return false;
+    return invoke<boolean>("terminal_kill", { sessionId });
   },
 
   deleteTranscript: async (sessionId: string, cwd: string, settings: Settings): Promise<boolean> => {

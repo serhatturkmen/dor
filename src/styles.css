@@ -2878,6 +2878,7 @@ select.input {
 .company-bar {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
@@ -3014,6 +3015,57 @@ select.input {
   font-size: 10px;
   font-weight: 800;
   color: #fecdd3;
+}
+
+.company-bar-right > button {
+  flex: 0 0 auto;
+}
+
+.company-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.company-recreate {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(139, 92, 246, 0.22);
+}
+
+.company-recreate-input {
+  flex: 1 1 auto;
+  min-height: 34px;
+  max-height: 120px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  resize: vertical;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--line);
+}
+
+.company-recreate-input:focus {
+  outline: none;
+  border-color: rgba(139, 92, 246, 0.55);
+}
+
+.company-recreate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 8px 13px;
+  white-space: nowrap;
+}
+
+.company-recreate-btn:disabled {
+  opacity: 0.45;
 }
 
 .company-canvas {

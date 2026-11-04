@@ -1019,6 +1019,9 @@ export default function App() {
     async (run: CompanyRun, agents?: Session[]) => {
       const current = stateRef.current;
       if (!current) return;
+      // Portal silinmiş ya da yeniden oluşturulmuşsa eski çalışma devam etmesin.
+      const live = (current.companies ?? []).find((item) => item.page === run.page);
+      if (!live || live.id !== run.id || live.status !== "running") return;
       const role = STAGE_ROLE[run.stage];
       if (!role) return;
       const pool = agents ?? current.sessions;
@@ -1146,7 +1149,7 @@ export default function App() {
 
   /** Şirket portalını başlatır: sayfayı, 5 ajanı ve otomatik akışı kurar. */
   const startCompany = useCallback(
-    async (idea: string, model: string, cwdBase: string) => {
+    async (idea: string, model: string, cwdBase: string, recreate = false) => {
       const before = stateRef.current;
       if (!before || companyPreparing || !idea.trim()) return;
 
@@ -1162,13 +1165,18 @@ export default function App() {
           ? current.pages.find((page) => page.id === existingRun.page && page.kind === "company")
           : undefined;
         const page: BoardPage =
-          existingPage ?? {
-            id: newPageId(),
-            name: portalPageName(idea),
-            theme: nextPageTheme(current.pages),
-            kind: "company",
-            createdAt: now(),
-          };
+          existingPage && !recreate
+            ? existingPage
+            : {
+                ...(existingPage ?? {
+                  id: newPageId(),
+                  theme: nextPageTheme(current.pages),
+                  kind: "company" as const,
+                  createdAt: now(),
+                }),
+                // Yeniden oluştururken portal adı yeni fikre göre güncellenir.
+                name: portalPageName(idea),
+              };
 
         // Yalnızca bu portalın ajanlarını durdur; diğer portallar çalışmaya
         // devam edebilsin.
@@ -1192,7 +1200,9 @@ export default function App() {
         setState((prev) => {
           if (!prev) return prev;
           const nextPages = prev.pages.some((item) => item.id === page.id)
-            ? prev.pages
+            ? recreate
+              ? prev.pages.map((item) => (item.id === page.id ? page : item))
+              : prev.pages
             : [...prev.pages, page];
           // Bu portalın eski ajan kartları yenilenir; terminal kartları ve
           // diğer portalların ajanları korunur.
@@ -1289,6 +1299,92 @@ export default function App() {
     );
     showToast("Şirket portalı duraklatıldı");
   }, [running, showToast]);
+
+  /**
+   * Şirket portalını yeni bir fikirle baştan oluşturur. Aynı portal sayfası ve
+   * çalışma klasörü korunur; ekip ve akış sıfırdan başlar.
+   */
+  const recreateCompany = useCallback(
+    (message: string) => {
+      const current = stateRef.current;
+      if (!current || companyPreparing) return;
+      const run = (current.companies ?? []).find((item) => item.page === current.activePage);
+      if (!run) {
+        showToast("Şirket portalı bulunamadı", "error");
+        return;
+      }
+      const agent = current.sessions.find(
+        (item) => item.page === run.page && item.locked && item.agentRole,
+      );
+      const model = agent?.model || current.settings.defaultModel || "";
+      for (const key of companyAdvanced.current) {
+        if (key.startsWith(`${run.id}:`)) companyAdvanced.current.delete(key);
+      }
+      void startCompany(message, model, run.cwd, true);
+    },
+    [companyPreparing, showToast, startCompany],
+  );
+
+  /**
+   * Şirket portalını panodan kaldırır: ekip kartlarını durdurup siler, sayfayı
+   * ve çalışma kaydını kaldırır. Çalışma klasöründeki dosyalar korunur.
+   */
+  const deleteCompany = useCallback(() => {
+    const current = stateRef.current;
+    if (!current) return;
+    const run = (current.companies ?? []).find((item) => item.page === current.activePage);
+    const pageId = run?.page ?? current.activePage;
+    const page = current.pages.find((item) => item.id === pageId && item.kind === "company");
+    if (!page) return;
+
+    const removed = current.sessions.filter((item) => item.page === pageId);
+    removed.forEach((session) => {
+      if (running.has(session.id)) api.stopSession(session.id).catch(() => undefined);
+      if (session.terminal) api.terminalKill(session.id).catch(() => undefined);
+    });
+    const removedIds = new Set(removed.map((session) => session.id));
+    if (chatId && removedIds.has(chatId)) setChatId(null);
+    if (terminalId && removedIds.has(terminalId)) setTerminalId(null);
+    if (removedIds.size > 0) {
+      setRunning((prev) => {
+        const next = new Set(prev);
+        removedIds.forEach((id) => next.delete(id));
+        return next;
+      });
+    }
+    if (run) {
+      for (const key of companyAdvanced.current) {
+        if (key.startsWith(`${run.id}:`)) companyAdvanced.current.delete(key);
+      }
+    }
+
+    setState((prev) => {
+      if (!prev) return prev;
+      const pages = prev.pages.filter((item) => item.id !== pageId);
+      const fallback = pages.find((item) => item.kind !== "company") ?? pages[0];
+      const nextPages =
+        pages.length > 0
+          ? pages
+          : [
+              {
+                id: newPageId(),
+                name: nextPageName(prev.pages.map((item) => item.name)),
+                theme: nextPageTheme(prev.pages),
+                kind: "board" as const,
+                createdAt: now(),
+              },
+            ];
+      return {
+        ...prev,
+        pages: nextPages,
+        sessions: prev.sessions.filter((item) => item.page !== pageId),
+        companies: (prev.companies ?? []).filter((item) => item.page !== pageId),
+        company: null,
+        activePage: fallback ? fallback.id : nextPages[0].id,
+      };
+    });
+    showToast("Şirket portalı silindi · çalışma klasörü korundu");
+  }, [chatId, running, showToast, terminalId]);
 
   /** Terminal kartı açar (komut verilmişse hemen çalıştırır). */
   const createTerminalCard = useCallback(
@@ -1443,6 +1539,10 @@ export default function App() {
     }
     if (running.has(session.id)) {
       api.stopSession(session.id).catch(() => undefined);
+    }
+    if (session.terminal) {
+      // Terminal kartı kaldırılınca komutu ve alt süreçlerini de durdur.
+      api.terminalKill(session.id).catch(() => undefined);
     }
     if (chatId === session.id) setChatId(null);
     if (terminalId === session.id) setTerminalId(null);
@@ -1695,7 +1795,14 @@ export default function App() {
       />
 
       {isCompanyPage ? (
-        <CompanyBar run={companyRun} onStop={stopCompany} onResume={resumeCompany} />
+        <CompanyBar
+          run={companyRun}
+          preparing={companyPreparing}
+          onStop={stopCompany}
+          onResume={resumeCompany}
+          onRecreate={recreateCompany}
+          onDelete={deleteCompany}
+        />
       ) : null}
 
       <main className="main" ref={mainRef}>

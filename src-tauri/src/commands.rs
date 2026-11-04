@@ -121,15 +121,24 @@ pub fn company_read_file(cwd: String, file: String) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn terminal_run(
+    state: State<'_, AppState>,
+    session_id: String,
     cwd: String,
     command: String,
     settings: Settings,
 ) -> Result<TerminalResult, String> {
+    let terminals = state.terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        claude::run_terminal(&cwd, &command, &settings.env_extra)
+        claude::run_terminal(&terminals, &session_id, &cwd, &command, &settings.env_extra)
     })
     .await
     .map_err(|err| format!("terminal komutu başarısız: {err}"))
+}
+
+/// Terminal kartı silindiğinde çalışan komutu (alt süreçleriyle) durdurur.
+#[tauri::command]
+pub fn terminal_kill(state: State<'_, AppState>, session_id: String) -> bool {
+    claude::kill_terminal(&state.terminals, &session_id)
 }
 
 #[tauri::command]

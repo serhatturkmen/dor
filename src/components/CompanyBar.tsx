@@ -1,11 +1,18 @@
+import { useState } from "react";
+
 import type { CompanyRun, CompanyStage } from "../types";
 import { STAGE_LABEL, STAGE_ORDER, STAGE_ROLE } from "../company";
-import { IconSpark, IconStop } from "./Icons";
+import { IconRefresh, IconSpark, IconStop, IconTrash } from "./Icons";
 
 interface CompanyBarProps {
   run: CompanyRun | null;
+  /** Yeni çalışma hazırlanırken butonlar kilitlenir. */
+  preparing?: boolean;
   onStop: () => void;
   onResume: () => void;
+  /** Portalı baştan oluşturur; kullanıcının yazdığı fikir iletilir. */
+  onRecreate: (message: string) => void;
+  onDelete: () => void;
 }
 
 const STAGE_INDEX: Record<CompanyStage, number> = {
@@ -22,7 +29,113 @@ const STAGE_INDEX: Record<CompanyStage, number> = {
 };
 
 /** Şirket portalı sayfasının üstündeki otomatik çalışma çubuğu. */
-export function CompanyBar({ run, onStop, onResume }: CompanyBarProps) {
+export function CompanyBar({
+  run,
+  preparing = false,
+  onStop,
+  onResume,
+  onRecreate,
+  onDelete,
+}: CompanyBarProps) {
+  const [recreateOpen, setRecreateOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const canRecreate = draft.trim().length > 0 && !preparing;
+
+  const submitRecreate = () => {
+    const value = draft.trim();
+    if (!value || preparing) return;
+    onRecreate(value);
+    setDraft("");
+    setRecreateOpen(false);
+    setConfirmDelete(false);
+  };
+
+  const toggleRecreate = () => {
+    setRecreateOpen((open) => !open);
+    setConfirmDelete(false);
+  };
+
+  const controls = (
+    <>
+      <button
+        className="ghost-btn"
+        onClick={toggleRecreate}
+        disabled={preparing}
+        title="Portalı yeni bir fikirle baştan oluştur"
+      >
+        <IconRefresh size={13} />
+        Yeniden oluştur
+      </button>
+      {confirmDelete ? (
+        <button
+          className="danger-btn company-delete-btn"
+          onClick={onDelete}
+          title="Portal silinecek; çalışma klasöründeki dosyalar korunur"
+        >
+          <IconTrash size={13} />
+          Silinsin mi?
+        </button>
+      ) : (
+        <button
+          className="ghost-btn company-delete-btn"
+          onClick={() => {
+            setConfirmDelete(true);
+            setRecreateOpen(false);
+          }}
+          disabled={preparing}
+          title="Portalı ve ekip kartlarını panodan kaldır"
+        >
+          <IconTrash size={13} />
+          Sil
+        </button>
+      )}
+    </>
+  );
+
+  const recreateForm = recreateOpen ? (
+    <div className="company-recreate">
+      <textarea
+        className="company-recreate-input"
+        placeholder="Yeni uygulama fikrini yaz…  (Enter ile baştan oluştur · Shift+Enter yeni satır)"
+        value={draft}
+        autoFocus
+        rows={1}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            setRecreateOpen(false);
+            setDraft("");
+            return;
+          }
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            submitRecreate();
+          }
+        }}
+      />
+      <button
+        className="primary-btn company-recreate-btn"
+        onClick={submitRecreate}
+        disabled={!canRecreate}
+        title="Fikri yazıp portalı yeniden oluştur (Enter)"
+      >
+        <IconRefresh size={13} />
+        {preparing ? "Hazırlanıyor…" : "Baştan oluştur"}
+      </button>
+      <button
+        className="ghost-btn"
+        onClick={() => {
+          setRecreateOpen(false);
+          setDraft("");
+        }}
+      >
+        Vazgeç
+      </button>
+    </div>
+  ) : null;
+
   if (!run) {
     return (
       <div className="company-bar idle">
@@ -35,6 +148,8 @@ export function CompanyBar({ run, onStop, onResume }: CompanyBarProps) {
             Henüz bir proje yok. Aşağıdaki kutuya uygulama fikrini yaz ve ekibi başlat.
           </span>
         </div>
+        <div className="company-bar-right">{controls}</div>
+        {recreateForm}
       </div>
     );
   }
@@ -107,7 +222,10 @@ export function CompanyBar({ run, onStop, onResume }: CompanyBarProps) {
         ) : null}
         {done ? <span className="company-done">✓ deploya hazır</span> : null}
         {failed ? <span className="company-failed">hata</span> : null}
+        {controls}
       </div>
+
+      {recreateForm}
     </div>
   );
 }
