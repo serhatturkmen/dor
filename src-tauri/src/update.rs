@@ -600,6 +600,10 @@ fn install_deb(path: &Path) -> Result<String, String> {
             "apt-get",
             "install",
             "-y",
+            // Sürüm numarası değişmemiş olsa bile paketi yeniden kur.
+            // Aksi hâlde apt "already the newest version" deyip hiçbir şey yapmaz
+            // ve yeni derleme diske hiç yazılmaz.
+            "--reinstall",
             "--allow-downgrades",
             "-o",
             "Dpkg::Options::=--force-confnew",
