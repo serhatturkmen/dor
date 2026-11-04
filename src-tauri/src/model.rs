@@ -97,6 +97,9 @@ pub struct Settings {
     /// Gizli GitHub depoları için kişisel erişim belirteci (PAT).
     pub update_git_token: String,
     pub update_auto_check: bool,
+    /// Kullanıcının gördüğü son sürüm; güncelleme sonrası yenilikler penceresi
+    /// yalnızca sürüm değiştiğinde bir kez gösterilir.
+    pub update_last_seen_version: String,
 }
 
 impl Default for Settings {
@@ -123,6 +126,7 @@ impl Default for Settings {
             update_git_branch: "master".into(),
             update_git_token: String::new(),
             update_auto_check: true,
+            update_last_seen_version: String::new(),
         }
     }
 }

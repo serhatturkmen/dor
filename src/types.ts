@@ -56,6 +56,8 @@ export interface Settings {
   /** Gizli GitHub depoları için PAT (state.json içinde 600 izinle saklanır). */
   updateGitToken: string;
   updateAutoCheck: boolean;
+  /** Kullanıcının gördüğü son sürüm (yenilikler penceresi için). */
+  updateLastSeenVersion: string;
 }
 
 export interface WindowGeom {

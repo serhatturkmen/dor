@@ -39,6 +39,8 @@ import type { ComposerMode } from "./components/ModePicker";
 import { SessionCard } from "./components/SessionCard";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TopBar, type UpdatePhase } from "./components/TopBar";
+import { UpdateNotesDialog } from "./components/UpdateNotesDialog";
+import { releaseFor, releasesSince, type ReleaseNote } from "./releases";
 import { IconImport, IconPlus, IconSpark } from "./components/Icons";
 import {
   type ArrowDirection,
@@ -156,6 +158,11 @@ export default function App() {
   const [modal, setModal] = useState<"new" | "settings" | "import" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
   const [updatePhase, setUpdatePhase] = useState<UpdatePhase>("idle");
+  /** Güncelleme sonrası gösterilecek sürüm notları (bir kez). */
+  const [releaseNotes, setReleaseNotes] = useState<{
+    version: string;
+    releases: ReleaseNote[];
+  } | null>(null);
   const updateBusy = useRef(false);
   const mainRef = useRef<HTMLElement>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
@@ -265,6 +272,21 @@ export default function App() {
       updateBusy.current = false;
     }
   }, [showToast]);
+
+  /** Yenilikler penceresi kapatıldığında görülen sürümü damgala. */
+  const dismissReleaseNotes = useCallback(() => {
+    const version = releaseNotes?.version;
+    setReleaseNotes(null);
+    if (!version) return;
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            settings: { ...prev.settings, updateLastSeenVersion: version },
+          }
+        : prev,
+    );
+  }, [releaseNotes]);
 
   const handleUpdateClick = useCallback(() => {
     if (updatePhase === "ready") {
@@ -522,6 +544,40 @@ export default function App() {
           ),
         );
         const normalized: Persisted = { ...paged, sessions: fixedSessions };
+
+        // Sürüm değiştiyse yenilikler penceresini hazırla. İlk kurulumda
+        // geçmiş notlar gösterilmez; çalışan sürüm sessizce damgalanır.
+        let versionStamped = false;
+        try {
+          const currentVersion = (await api.appVersion()).trim();
+          if (!alive) return;
+          if (currentVersion) {
+            const seen = (normalized.settings.updateLastSeenVersion || "").trim();
+            // Bu alan ilk kez eklenirken mevcut kurulumlarda boş gelir. Daha
+            // önce kullanılmış bir kurulumu ilk kurulumdan ayırarak yalnızca
+            // çalışan sürümün notunu bir kez göster.
+            const existingInstall =
+              loaded.sessions.length > 0 ||
+              (Array.isArray(loaded.pages) && loaded.pages.length > 0);
+            const notes = seen
+              ? releasesSince(seen, currentVersion)
+              : existingInstall
+                ? releaseFor(currentVersion)
+                : [];
+            if (notes.length > 0) {
+              setReleaseNotes({ version: currentVersion, releases: notes });
+            } else if (seen !== currentVersion) {
+              normalized.settings = {
+                ...normalized.settings,
+                updateLastSeenVersion: currentVersion,
+              };
+              versionStamped = true;
+            }
+          }
+        } catch (err) {
+          console.warn("sürüm notları", err);
+        }
+
         setState(normalized);
         setBooted(true);
         // Göç (sayfalar) veya yerleşim onarımı yapıldıysa hemen diske yaz.
@@ -544,7 +600,7 @@ export default function App() {
             before.page !== session.page
           );
         });
-        if (migrated || repaired) {
+        if (migrated || repaired || versionStamped) {
           api.saveState(normalized).catch((err) => console.warn("kaydetme", err));
         }
 
@@ -739,7 +795,7 @@ export default function App() {
         return;
       }
       // Açık bir pencere varken panodaki gezinme devre dışı.
-      if (modal || chatId || deleteTarget || approvals.length > 0) return;
+      if (modal || chatId || deleteTarget || releaseNotes || approvals.length > 0) return;
 
       const direction: ArrowDirection | null =
         event.key === "ArrowLeft"
@@ -787,7 +843,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [approvals.length, chatId, deleteTarget, modal, selectedId, sessions]);
+  }, [approvals.length, chatId, deleteTarget, modal, releaseNotes, selectedId, sessions]);
 
   // Seçili kart sayfada yoksa (silindi, sayfa değişti) seçimi bırak.
   useEffect(() => {
@@ -2021,6 +2077,14 @@ export default function App() {
           loading={discoverLoading}
           onClose={() => setModal(null)}
           onImport={importSessions}
+        />
+      ) : null}
+
+      {releaseNotes ? (
+        <UpdateNotesDialog
+          version={releaseNotes.version}
+          releases={releaseNotes.releases}
+          onClose={dismissReleaseNotes}
         />
       ) : null}
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import { IS_TAURI, PERMISSION_MODES, api, fmtInt } from "../api";
+import { APP_VERSION, IS_TAURI, PERMISSION_MODES, api, fmtInt } from "../api";
 import type { Settings } from "../types";
 import { Modal } from "./Modal";
 import { IconFolder } from "./Icons";
@@ -629,7 +629,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               <div className="about-rows">
                 <div className="about-row">
                   <span>Sürüm</span>
-                  <span className="mono">1.0.0</span>
+                  <span className="mono">{APP_VERSION}</span>
                 </div>
                 <div className="about-row">
                   <span>Teknoloji</span>

@@ -1,0 +1,105 @@
+/**
+ * Sürüm notları.
+ *
+ * Uygulama güncellendikten sonra, kullanıcının gördüğü son sürüm ile
+ * çalışan sürüm arasındaki kayıtlar tek bir pencerede gösterilir.
+ * Yeni sürüm yayınlarken buraya bir kayıt eklemek yeterlidir; kayıt
+ * yoksa pencere sessizce açılmaz.
+ */
+export interface ReleaseNote {
+  /** `1.2.0` biçiminde sürüm (başındaki `v` sayılmaz). */
+  version: string;
+  title: string;
+  /** İsteğe bağlı tarih etiketi, örn. "Kasım 2026". */
+  date?: string;
+  /** Kısa, kullanıcı odaklı yenilik maddeleri. */
+  highlights: string[];
+  /** Ek notlar: davranış değişiklikleri, uyarılar vb. */
+  notes?: string[];
+}
+
+/** En yeniden eskiye doğru sürüm notları. */
+export const RELEASES: ReleaseNote[] = [
+  {
+    version: "1.0.2",
+    title: "Yenilikler penceresi",
+    highlights: [
+      "Güncelleme sonrası “Yenilikler” penceresi: yeni sürümün getirdiklerini tek seferde gösterir.",
+      "Atlanan sürümlerin notları (örn. 1.0.1 → 1.0.2) birlikte gösterilir.",
+      "Hakkında sekmesindeki sürüm bilgisi artık uygulama sürümüyle eşitleniyor.",
+    ],
+  },
+  {
+    version: "1.0.1",
+    title: "Portal denetimleri ve terminal temizliği",
+    highlights: [
+      "Şirket portalını yeni bir fikirle baştan oluşturma ve portalı silme.",
+      "Kart silinirken çalışan terminal komutu alt süreçleriyle birlikte durdurulur.",
+    ],
+  },
+  {
+    version: "1.0.0",
+    title: "İlk kararlı sürüm",
+    highlights: [
+      "Sohbet, şirket ve terminal çalışma modları arasında tek tıkla geçiş.",
+      "Şirket portalı: 5 rollü otomatik ekip akışı ve yarıda kalan çalışmayı sürdürme.",
+      "Evren LLM kalan kota göstergesi üst barda.",
+      "GitHub tabanlı güncelleme: yeni sürümü çek, derle ve kur.",
+      "Terminal kartları ve ekran içi komut çalıştırma.",
+      "Sohbet baloncuklarında Markdown, kart içi araç izinleri ve sayfalar.",
+    ],
+    notes: [
+      "Bu sürümden itibaren güncellemelerden sonra yenilikler bu pencerede tanıtılır.",
+    ],
+  },
+];
+
+function versionParts(text: string): number[] {
+  return text
+    .trim()
+    .replace(/^v/i, "")
+    .split(/[^0-9]+/)
+    .filter((part) => part !== "")
+    .map((part) => Number.parseInt(part, 10) || 0);
+}
+
+/** `a` sürümü `b` sürümünden yeni mi? */
+export function isNewerVersion(a: string, b: string): boolean {
+  const left = versionParts(a);
+  const right = versionParts(b);
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    const l = left[index] ?? 0;
+    const r = right[index] ?? 0;
+    if (l !== r) return l > r;
+  }
+  return false;
+}
+
+/** Belirli bir sürümün notu (varsa). */
+export function releaseFor(version: string): ReleaseNote[] {
+  const wanted = versionParts(version);
+  const found = RELEASES.find((release) => {
+    const parts = versionParts(release.version);
+    const length = Math.max(parts.length, wanted.length);
+    for (let index = 0; index < length; index += 1) {
+      if ((parts[index] ?? 0) !== (wanted[index] ?? 0)) return false;
+    }
+    return true;
+  });
+  return found ? [found] : [];
+}
+
+/**
+ * `lastSeen` sürümünden sonra, `current` sürümüne kadar yayınlanan notlar.
+ * İlk kurulumda (`lastSeen` boş) geçmiş notlar gösterilmez.
+ */
+export function releasesSince(lastSeen: string, current: string): ReleaseNote[] {
+  const from = lastSeen.trim();
+  const to = current.trim();
+  if (!from || !to || !isNewerVersion(to, from)) return [];
+  return RELEASES.filter(
+    (release) =>
+      isNewerVersion(release.version, from) && !isNewerVersion(release.version, to),
+  ).sort((a, b) => (isNewerVersion(a.version, b.version) ? -1 : 1));
+}

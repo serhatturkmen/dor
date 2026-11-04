@@ -261,6 +261,23 @@ Depo klasörü boşsa sırasıyla şu konumlar denenir: `DOT_ORKESTRACI_REPO` or
 
 Bu makinede sudo olmadan derleme için `~/.local/sysroot/env.sh` varsa derleme öncesi otomatik yüklenir.
 
+### Sürüm notları penceresi
+
+Uygulama yeni bir sürümle açıldığında, önceki sürümden bu yana yayınlanan notlar tek seferlik bir “Yenilikler” penceresinde gösterilir. Kullanıcı pencereyi kapattığında görülen sürüm `state.json` içindeki `updateLastSeenVersion` alanına yazılır; aynı sürüm için pencere tekrar açılmaz.
+
+Notlar `src/releases.ts` içindeki `RELEASES` listesinde tutulur. Her değişiklikte sürüm numarası bir artırılır (örn. `1.0.1` → `1.0.2`) ve şu dosyalar birlikte güncellenir: `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src/api.ts` (`APP_VERSION`). Ardından listeye bir kayıt ekle:
+
+```ts
+{
+  version: "1.0.3",
+  title: "Kısa başlık",
+  highlights: ["Kullanıcıya görünen yenilik", "Bir yenilik daha"],
+  notes: ["Davranış değişikliği veya uyarı (isteğe bağlı)"],
+}
+```
+
+Kayıt yoksa pencere açılmaz. Birden çok sürüm atlanmışsa (örn. 1.0.0 → 1.3.0) aradaki tüm notlar birlikte gösterilir. İlk kurulumda geçmiş notlar gösterilmez; çalışan sürüm sessizce damgalanır. `updateLastSeenVersion` alanı ilk kez eklendiğinde ise daha önce kullanılmış kurulumlar yalnızca çalışan sürümün notunu bir kez görür.
+
 ### Gizli depo
 
 Depo GitHub'da gizliyse iki seçenek vardır:

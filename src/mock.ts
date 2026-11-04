@@ -64,6 +64,7 @@ export function demoState(): Persisted {
       updateGitBranch: "master",
       updateGitToken: "",
       updateAutoCheck: true,
+      updateLastSeenVersion: "",
     },
     sessions: [
       session({
