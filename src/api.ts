@@ -226,6 +226,12 @@ export const api = {
     }
     return invoke<string>("update_apply", { settings });
   },
+
+  /** Kurulumdan sonra uygulamayı yeniden başlatır. */
+  restartApp: async (): Promise<void> => {
+    if (!IS_TAURI) return;
+    await invoke("app_restart");
+  },
 };
 
 /** Tarayıcı demosunda PO'nun ürettiği örnek görev listesi. */

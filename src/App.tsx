@@ -264,7 +264,12 @@ export default function App() {
     try {
       await api.updateApply(settings);
       setUpdatePhase("idle");
-      showToast("Güncelleme kuruldu. Uygulamayı yeniden başlat.");
+      showToast("Güncelleme kuruldu. Uygulama yeniden başlatılıyor…");
+      window.setTimeout(() => {
+        api.restartApp().catch(() => {
+          showToast("Yeniden başlatılamadı; uygulamayı elle aç.", "error");
+        });
+      }, 1200);
     } catch (err) {
       setUpdatePhase("ready");
       showToast(`Güncelleme başarısız: ${String(err)}`, "error");

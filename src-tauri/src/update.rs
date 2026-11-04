@@ -658,6 +658,29 @@ pub fn build_install(settings: &Settings) -> Result<String, String> {
     ))
 }
 
+/// Uygulamayı kapatıp kısa bir gecikmeyle yeniden başlatır.
+///
+/// Yeni ikili, mevcut süreç henüz kapanmadan başlatılırsa iki pencere açılır;
+/// bu yüzden bağımsız bir kabuk bir saniye bekledikten sonra uygulamayı açar.
+pub fn schedule_restart() -> Result<(), String> {
+    let raw = std::env::current_exe()
+        .map_err(|err| format!("Uygulama yolu bulunamadı: {err}"))?
+        .to_string_lossy()
+        .to_string();
+    // Kurulum ikiliyi değiştirdiğinde `/proc/self/exe` "... (deleted)" dönebilir.
+    let exe = raw.trim_end_matches(" (deleted)");
+
+    Command::new("sh")
+        .arg("-c")
+        .arg(format!("sleep 1; exec {} >/dev/null 2>&1", shell_quote(exe)))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|err| format!("Yeniden başlatma başlatılamadı: {err}"))?;
+    Ok(())
+}
+
 /// Tek tıkla güncelleme: gerekirse GitHub'dan çek, sonra derle ve kur.
 pub fn apply(settings: &Settings) -> Result<String, String> {
     let info = git_info(settings);

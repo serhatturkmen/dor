@@ -257,7 +257,7 @@ Depo klasörü boşsa sırasıyla şu konumlar denenir: `DOT_ORKESTRACI_REPO` or
 
 1. **Kontrol** — `git fetch origin <dal>`; `origin/<dal>` ile yerel `HEAD` karşılaştırılır. Geride commit varsa buton indirme okuna dönüşür.
 2. **Çekme** — indirme okuna basıldığında `git merge --ff-only origin/<dal>` çalışır. Çalışma ağacında kaydedilmemiş değişiklik varsa çekme reddedilir ve hata bildirilir.
-3. **Derle ve kur** — `npm run app:build` çalıştırılır, `src-tauri/target/release/bundle/deb/*.deb` içinden en yeni paket seçilir ve `pkexec apt-get install` ile kurulur. Ardından uygulamayı yeniden başlat. Çalışma ağacındaki kaydedilmemiş değişiklikler de derlemeye dâhil edilir.
+3. **Derle ve kur** — `npm run app:build` çalıştırılır, `src-tauri/target/release/bundle/deb/*.deb` içinden en yeni paket seçilir ve `pkexec apt-get install --reinstall` ile kurulur. `--reinstall`, sürüm numarası değişmemiş olsa bile yeni derlemenin diske yazılmasını sağlar. Kurulum başarılıysa uygulama kendini otomatik olarak yeniden başlatır. Çalışma ağacındaki kaydedilmemiş değişiklikler de derlemeye dâhil edilir.
 
 Bu makinede sudo olmadan derleme için `~/.local/sysroot/env.sh` varsa derleme öncesi otomatik yüklenir.
 

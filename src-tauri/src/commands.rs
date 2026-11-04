@@ -171,6 +171,17 @@ pub async fn update_build_install(settings: Settings) -> Result<String, String> 
         .map_err(|err| format!("derleme/kurulum başarısız: {err}"))?
 }
 
+/// Güncelleme kurulduktan sonra uygulamayı yeniden başlatır.
+///
+/// Yeni süreç, bu süreç kapanmadan açılmasın diye arka planda gecikmeli
+/// olarak başlatılır; ardından mevcut uygulama kapatılır.
+#[tauri::command]
+pub fn app_restart(app: tauri::AppHandle) -> Result<(), String> {
+    update::schedule_restart()?;
+    app.exit(0);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn update_apply(settings: Settings) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || update::apply(&settings))
