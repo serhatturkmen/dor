@@ -141,12 +141,13 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
           return;
         }
         const behind = result.git?.behind ?? 0;
+        const repo = result.git?.dir ? `\nDepo: ${result.git.dir}` : "";
         setUpdateNote(
           result.available
-            ? `Yeni sürüm hazır: ${result.latestVersion}${
+            ? `Yeni sürüm hazır: ${result.currentVersion} → ${result.latestVersion}${
                 behind > 0 ? ` · ${behind} commit geride` : ""
-              }. “Derle ve kur” ile yükle.`
-            : `Depo güncel görünüyor (sürüm ${result.currentVersion}). Sürüm numarası artmadıysa yine de “Derle ve kur” ile mevcut kodu kurabilirsin.`,
+              }. “Derle ve kur” ile yükle.${repo}`
+            : `Depo güncel görünüyor (sürüm ${result.currentVersion}). Sürüm numarası artmadıysa “Derle ve kur” ile mevcut kodu yine de kurabilirsin.${repo}`,
         );
       } else if (step === "pull") {
         setUpdateNote(await api.updateGitPull(draft));
