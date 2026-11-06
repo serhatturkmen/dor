@@ -21,6 +21,18 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.3",
+    title: "Bağlam sıfırlama ve elle kurulum",
+    highlights: [
+      "Şirket portalında her görev sınırında ajanlar temiz bağlamla devam eder; bilgi docs/agents/ altındaki devir notlarında korunur.",
+      "Portal çubuğunda o ana kadarki toplam token kullanımı görünür.",
+      "Ayarlar → Güncelleme → Bakım: “Güncellemeyi denetle”, “Git’ten çek” ve “Derle ve kur” düğmeleri.",
+    ],
+    notes: [
+      "Güncelleme öncesi başlamış ve henüz devir notu yazmamış portallar etkilenmez; sıfırlama yalnızca not dosyası olan ajanlarda uygulanır.",
+    ],
+  },
+  {
     version: "1.0.2",
     title: "Yenilikler penceresi",
     highlights: [

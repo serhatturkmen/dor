@@ -63,6 +63,9 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
   const [envText, setEnvText] = useState(() => JSON.stringify(settings.envExtra || {}, null, 2));
   const [envError, setEnvError] = useState("");
   const [showToken, setShowToken] = useState(false);
+  const [updateBusy, setUpdateBusy] = useState<"" | "check" | "pull" | "build">("");
+  const [updateNote, setUpdateNote] = useState("");
+  const [updateError, setUpdateError] = useState("");
 
   const envValue = (key: string) => draft.envExtra[key] ?? "";
 
@@ -115,6 +118,47 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
 
   const patch = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  /** Elle güncelleme adımları: denetle, çek, derle+kur. */
+  const runUpdateStep = async (step: "check" | "pull" | "build") => {
+    if (updateBusy) return;
+    setUpdateBusy(step);
+    setUpdateError("");
+    setUpdateNote(
+      step === "check"
+        ? "Denetleniyor…"
+        : step === "pull"
+          ? "Git’ten çekiliyor…"
+          : "Derleniyor… birkaç dakika sürebilir.",
+    );
+    try {
+      if (step === "check") {
+        const result = await api.updateCheck(draft);
+        if (result.error) {
+          setUpdateNote("");
+          setUpdateError(result.error);
+          return;
+        }
+        const behind = result.git?.behind ?? 0;
+        setUpdateNote(
+          result.available
+            ? `Yeni sürüm hazır: ${result.latestVersion}${
+                behind > 0 ? ` · ${behind} commit geride` : ""
+              }. “Derle ve kur” ile yükle.`
+            : `Depo güncel görünüyor (sürüm ${result.currentVersion}). Sürüm numarası artmadıysa yine de “Derle ve kur” ile mevcut kodu kurabilirsin.`,
+        );
+      } else if (step === "pull") {
+        setUpdateNote(await api.updateGitPull(draft));
+      } else {
+        setUpdateNote(await api.updateBuildInstall(draft));
+      }
+    } catch (err) {
+      setUpdateNote("");
+      setUpdateError(String(err));
+    } finally {
+      setUpdateBusy("");
+    }
   };
 
   const pickFolder = async (key: "defaultCwd" | "updateGitDir") => {
@@ -630,6 +674,56 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     saklanır ve süreç argümanlarına yazılmaz.
                   </span>
                 </label>
+              </section>
+
+              <section className="settings-section">
+                <h4>Bakım</h4>
+                <p className="field-hint">
+                  “Derle ve kur”, seçili depo klasöründeki mevcut kodu derleyip .deb paketini
+                  kurar; sürüm numarası değişmese de çalışır. Kurulum sırasında yönetici parolası
+                  istenir.
+                </p>
+                <div className="input-row">
+                  <button
+                    className="secondary-btn"
+                    type="button"
+                    disabled={updateBusy !== ""}
+                    onClick={() => void runUpdateStep("check")}
+                  >
+                    {updateBusy === "check" ? "Denetleniyor…" : "Güncellemeyi denetle"}
+                  </button>
+                  <button
+                    className="secondary-btn"
+                    type="button"
+                    disabled={updateBusy !== ""}
+                    onClick={() => void runUpdateStep("pull")}
+                  >
+                    {updateBusy === "pull" ? "Çekiliyor…" : "Git’ten çek"}
+                  </button>
+                  <button
+                    className="primary-btn"
+                    type="button"
+                    disabled={updateBusy !== ""}
+                    onClick={() => void runUpdateStep("build")}
+                  >
+                    {updateBusy === "build" ? "Derleniyor…" : "Derle ve kur"}
+                  </button>
+                </div>
+                {updateNote ? (
+                  <div className="field-hint mono" style={{ whiteSpace: "pre-wrap" }}>
+                    {updateNote}
+                  </div>
+                ) : null}
+                {updateError ? <div className="field-hint error">{updateError}</div> : null}
+                {!updateBusy && updateNote.includes("Kurulum tamamlandı") ? (
+                  <button
+                    className="secondary-btn"
+                    type="button"
+                    onClick={() => void api.restartApp()}
+                  >
+                    Yeniden başlat
+                  </button>
+                ) : null}
               </section>
             </>
           ) : null}
