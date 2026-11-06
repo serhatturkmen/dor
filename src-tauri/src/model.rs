@@ -100,6 +100,8 @@ pub struct Settings {
     /// Kullanıcının gördüğü son sürüm; güncelleme sonrası yenilikler penceresi
     /// yalnızca sürüm değiştiğinde bir kez gösterilir.
     pub update_last_seen_version: String,
+    /// Şirket ajanları her görev sınırında yeni bağlamla devam etsin mi?
+    pub company_context_reset: bool,
 }
 
 impl Default for Settings {
@@ -127,6 +129,7 @@ impl Default for Settings {
             update_git_token: String::new(),
             update_auto_check: true,
             update_last_seen_version: String::new(),
+            company_context_reset: true,
         }
     }
 }

@@ -58,6 +58,8 @@ export interface Settings {
   updateAutoCheck: boolean;
   /** Kullanıcının gördüğü son sürüm (yenilikler penceresi için). */
   updateLastSeenVersion: string;
+  /** Şirket ajanları her görev sınırında yeni bağlamla devam etsin mi? */
+  companyContextReset: boolean;
 }
 
 export interface WindowGeom {
@@ -125,6 +127,15 @@ export interface CompanyRun {
   message: string;
   reports: Partial<Record<AgentRole, string>>;
   retries: Partial<Record<AgentRole, number>>;
+  /** Görev sınırında ajan oturumlarını sıfırla (eski kayıtlarda tanımsız). */
+  contextReset?: boolean;
+  /** Çalışma boyunca bu portalın ajanlarının harcadığı tokenlar. */
+  tokens?: {
+    input: number;
+    output: number;
+    cacheCreation: number;
+    cacheRead: number;
+  };
 }
 
 export interface Persisted {

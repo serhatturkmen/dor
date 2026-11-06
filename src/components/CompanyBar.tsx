@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { fmtInt } from "../api";
 import type { CompanyRun, CompanyStage } from "../types";
 import { STAGE_LABEL, STAGE_ORDER, STAGE_ROLE } from "../company";
 import { IconRefresh, IconSpark, IconStop, IconTrash } from "./Icons";
@@ -163,6 +164,9 @@ export function CompanyBar({
   const resumable = run.status === "paused" || (failed && STAGE_ROLE[run.stage] !== null);
   const total = run.taskTotal || run.tasks.length;
   const showTask = total > 0 && (run.stage === "assign" || planDone);
+  const tokenTotal = run.tokens
+    ? run.tokens.input + run.tokens.output + run.tokens.cacheCreation + run.tokens.cacheRead
+    : 0;
 
   return (
     <div className={`company-bar ${run.status}`}>
@@ -199,6 +203,16 @@ export function CompanyBar({
         {run.status === "running" && total > 0 ? (
           <span className="company-iter">
             tur {run.iteration}/{run.maxIterations}
+          </span>
+        ) : null}
+        {tokenTotal > 0 ? (
+          <span
+            className="company-iter"
+            title={`giriş ${fmtInt(run.tokens?.input ?? 0)} · önbellek ${fmtInt(
+              (run.tokens?.cacheRead ?? 0) + (run.tokens?.cacheCreation ?? 0),
+            )} · çıkış ${fmtInt(run.tokens?.output ?? 0)}`}
+          >
+            {fmtInt(tokenTotal)} token
           </span>
         ) : null}
         {run.status === "running" || run.status === "paused" ? (

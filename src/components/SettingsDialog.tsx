@@ -464,6 +464,21 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     onChange={(event) => patch("autoImport", event.target.checked)}
                   />
                 </div>
+                <div className="switch-row">
+                  <div>
+                    <div className="switch-title">Şirket portalında bağlam sıfırlama</div>
+                    <div className="switch-sub">
+                      Her görev bitince ajan oturumu temiz bağlamla devam eder; bilgi
+                      docs/agents/ altındaki devir notlarında korunur
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    className="switch"
+                    checked={draft.companyContextReset !== false}
+                    onChange={(event) => patch("companyContextReset", event.target.checked)}
+                  />
+                </div>
               </section>
             </>
           ) : null}

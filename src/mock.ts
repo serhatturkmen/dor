@@ -65,6 +65,7 @@ export function demoState(): Persisted {
       updateGitToken: "",
       updateAutoCheck: true,
       updateLastSeenVersion: "",
+      companyContextReset: true,
     },
     sessions: [
       session({

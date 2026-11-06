@@ -78,7 +78,7 @@ pub fn prepare(base: &str, idea: &str) -> Result<String, String> {
         store::expand(trimmed)
     };
 
-    fs::create_dir_all(dir.join("docs"))
+    fs::create_dir_all(dir.join("docs/agents"))
         .map_err(|err| format!("{} oluşturulamadı: {err}", dir.display()))?;
 
     // Aynı proje klasörü farklı yazımlarla (sondaki `/`, sembolik bağ) iki ayrı
@@ -190,6 +190,7 @@ mod tests {
         // Seçilen klasör doğrudan kullanılır; içine alt klasör açılmaz.
         assert_eq!(path, fs::canonicalize(&root).unwrap());
         assert!(path.join("docs").is_dir());
+        assert!(path.join("docs/agents").is_dir());
         let idea = fs::read_to_string(path.join("IDEA.md")).expect("idea");
         assert!(idea.contains("Test fikri"));
         let _ = fs::remove_dir_all(root);

@@ -71,16 +71,19 @@ import {
 } from "./layout";
 import { newPageId, nextPageName, nextPageTheme, normalizePages } from "./pages";
 import {
+  COMPANY_HANDOFF_ROLES,
   COMPANY_ROLE_ORDER,
   ROLE_META,
   STAGE_ROLE,
   buildCompanyPrompt,
   companyAgentSession,
+  companyHandoffPath,
   createCompanyRun,
   nextCompanyState,
   parseTasks,
   parseVerdict,
   portalPageName,
+  resetCompanySession,
 } from "./company";
 
 /** Tuval kenarında bırakılacak dış boşluk (~1 cm). */
@@ -424,6 +427,33 @@ export default function App() {
           {
             const text = event.text || companyBuffers.current[id] || "";
             const target = stateRef.current?.sessions.find((item) => item.id === id);
+            // Portalın toplam token kullanımını biriktir (görev başına maliyeti
+            // görebilmek için).
+            if (target?.locked && target.agentRole && event.usage) {
+              const usage = event.usage;
+              setState((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      companies: (prev.companies ?? []).map((item) =>
+                        item.page === target.page
+                          ? {
+                              ...item,
+                              tokens: {
+                                input: (item.tokens?.input ?? 0) + (usage.input ?? 0),
+                                output: (item.tokens?.output ?? 0) + (usage.output ?? 0),
+                                cacheCreation:
+                                  (item.tokens?.cacheCreation ?? 0) +
+                                  (usage.cacheCreation ?? 0),
+                                cacheRead: (item.tokens?.cacheRead ?? 0) + (usage.cacheRead ?? 0),
+                              },
+                            }
+                          : item,
+                      ),
+                    }
+                  : prev,
+              );
+            }
             // Şirket ajanı hata döndürdüyse akış ilerlemesin; nedeni göster.
             if (event.isError && target?.locked && target.agentRole) {
               companyFailRef.current(id, text);
@@ -1136,6 +1166,38 @@ export default function App() {
       }
 
       const next = nextCompanyState(run, role, parseVerdict(text), text, { tasks });
+
+      // Görev sınırında ajanların sohbet geçmişini sıfırla. Devir notu
+      // yazılmamışsa (ör. güncelleme öncesi başlamış çalışmalar) o ajana
+      // dokunma; böylece mevcut portallar etkilenmeden çalışmaya devam eder.
+      const boundary =
+        next.taskIndex !== run.taskIndex || next.stage === "final" || next.stage === "done";
+      const resetEnabled =
+        run.contextReset !== false && current.settings.companyContextReset !== false;
+      let resetIds = new Set<string>();
+      if (boundary && resetEnabled) {
+        const candidates = current.sessions.filter(
+          (item) =>
+            item.page === run.page &&
+            item.locked &&
+            COMPANY_HANDOFF_ROLES.includes(item.agentRole as AgentRole),
+        );
+        const confirmed = await Promise.all(
+          candidates.map(async (item) => {
+            try {
+              const note = await api.companyReadFile(
+                run.cwd,
+                companyHandoffPath(item.agentRole as AgentRole),
+              );
+              return note.trim().length > 0 ? item.id : "";
+            } catch {
+              return "";
+            }
+          }),
+        );
+        resetIds = new Set(confirmed.filter(Boolean));
+      }
+
       setState((prev) =>
         prev
           ? {
@@ -1143,9 +1205,17 @@ export default function App() {
               companies: (prev.companies ?? []).map((item) =>
                 item.page === next.page ? next : item,
               ),
+              sessions:
+                resetIds.size > 0
+                  ? prev.sessions.map((item) =>
+                      resetIds.has(item.id) ? resetCompanySession(item) : item,
+                    )
+                  : prev.sessions,
             }
           : prev,
       );
+      // Sohbet penceresi sıfırlanan ajana bakıyorsa kapat.
+      if (chatId && resetIds.has(chatId)) setChatId(null);
 
       if (next.status === "running") {
         window.setTimeout(() => void runCompanyStage(next), 500);
@@ -1155,7 +1225,7 @@ export default function App() {
         showToast(`Şirket portalı: ${next.message}`, "error");
       }
     },
-    [runCompanyStage, showToast],
+    [chatId, runCompanyStage, showToast],
   );
 
   /** Şirket ajanlarının izin isteklerini kullanıcıya sormadan onaylar. */

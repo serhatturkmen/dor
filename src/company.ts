@@ -9,6 +9,14 @@ import type {
 /** Şirket portalındaki ekiplerin sabit sırası. */
 export const COMPANY_ROLE_ORDER: AgentRole[] = ["ceo", "po", "dev", "reviewer", "tester"];
 
+/** Görev sınırında sohbet geçmişi sıfırlanan roller. */
+export const COMPANY_HANDOFF_ROLES: AgentRole[] = ["po", "dev", "reviewer", "tester"];
+
+/** Ajanın tur sonunda üzerine yazdığı devir notunun yolu. */
+export function companyHandoffPath(role: AgentRole): string {
+  return `docs/agents/${role}.md`;
+}
+
 export interface RoleMeta {
   role: AgentRole;
   /** Kart başlığı. */
@@ -212,6 +220,26 @@ export function createCompanyRun(
     message: "CEO fikri inceliyor…",
     reports: {},
     retries: {},
+    contextReset: true,
+  };
+}
+
+/**
+ * Bir şirket ajanının oturumunu sıfırlar: yeni kimlik verilir, ancak eski
+ * transkript diskte kalır. Bir sonraki çalıştırmada `--resume` bulunamaz ve
+ * Claude temiz bir bağlamla başlar. Devir notu docs/ altında korunur.
+ */
+export function resetCompanySession(session: Session): Session {
+  return {
+    ...session,
+    id: uid(),
+    status: "idle",
+    started: false,
+    unread: 0,
+    lastPreview: "",
+    lastRole: "",
+    outputs: 0,
+    lastActivity: Date.now() / 1000,
   };
 }
 
@@ -389,10 +417,14 @@ export function buildCompanyPrompt(role: AgentRole, run: CompanyRun): string {
   const index = Math.min(run.taskIndex, Math.max(0, total - 1));
   const currentTask = run.tasks[index] || "";
   const taskLabel = total > 0 ? `Görev ${index + 1}/${total}` : "Görev";
+  const handoff = companyHandoffPath(role);
   const common = `Çalışma klasörü: ${folder}
 Kullanıcıya soru sorma; makul varsayımlarla ilerle ve tamamen otomatik çalış.
 Yalnızca bu çalışma klasöründe işlem yap. Raporlarını docs/ altına yaz.
-Bu bir döngüdür: her turda yalnızca sana verilen tek göreve odaklan.`;
+Bu bir döngüdür: her turda yalnızca sana verilen tek göreve odaklan.
+Kalıcı bilgi yalnızca docs/ altındaki dosyalardadır; sohbet geçmişine güvenme.
+Tur başında varsa ${handoff} dosyasını oku; yoksa oluştur.
+Tur sonunda ${handoff} dosyasını ÜZERİNE yaz (altına ekleme, en fazla 100 satır): bu turda yapılanlar, alınan kararlar, çalıştırma/test komutları, bilinen tuzaklar ve sonraki ajana not.`;
 
   const commitRule = `Değişiklikleri görev sonunda commit'le:
 \`\`\`bash
@@ -434,7 +466,8 @@ Görev:
 1. IDEA.md dosyasını oku.
 2. Fikri netleştir: hedef kullanıcı, problem, MVP kapsamı, başarı kriterleri, riskler ve önerilen teknoloji yığını.
 3. Bu brifingi docs/00-brief.md dosyasına yaz.
-4. İşi Ürün Sahibi'ne devretmeye hazır olduğunda yanıtının son satırına aynen \`KARAR: ONAY\` yaz.`;
+4. Kök dizinde CLAUDE.md yoksa kısa bir CLAUDE.md oluştur: teknoloji yığını, çalıştırma/test komutları, dizin haritası ve proje kuralları. Sonraki oturumlar bunu otomatik yükler.
+5. İşi Ürün Sahibi'ne devretmeye hazır olduğunda yanıtının son satırına aynen \`KARAR: ONAY\` yaz.`;
 
     case "po":
       if (run.stage === "assign") {
@@ -507,7 +540,7 @@ Kurallar:
 - Mevcut kodu bozma; küçük ve odaklı değişiklik yap.
 - Unit testlerini yaz, güvenlik açıklarını değerlendir, self review yap.
 - Unit testlerini çalıştır ve geçtiğinden emin ol. Gerekirse düzelt.
-- docs/03-dev-report.md dosyasına bu görev için yapılanları, değişen dosyaları, test komutunu ve sonucu yaz (önceki kayıtları silme, altına ekle).
+- docs/03-dev-report.md dosyasına bu görev için yapılanları, değişen dosyaları, test komutunu ve sonucu yaz. Dosya uzamasın: yalnızca son 2 görevin kaydını tut; daha eski bölümleri docs/archive/ altına taşı.
 ${commitRule}
 - Her şey geçtiyse yanıtının son satırına aynen \`DURUM: BASARILI\` yaz. Geçmediyse \`DURUM: HATA\` yaz ve nedenini açıkla.`;
     }
@@ -529,7 +562,7 @@ ${currentTask || "(görev metni bulunamadı; docs/task-current.md dosyasını ok
 """
 
 Görev:
-1. docs/task-current.md, docs/03-dev-report.md dosyalarını ve son commit'i (\`git show --stat HEAD\`) incele.
+1. docs/task-current.md dosyasını, docs/03-dev-report.md içinden yalnızca bu göreve ait son bölümü ve son commit'i (\`git show --stat HEAD\`) incele. Dosya çok uzunsa tamamını okuma.
 2. Yalnızca bu görevin kodu ve kabul kriterleriyle ilgilen. Güvenlik açıkları, hata yönetimi, test kapsamı ve kod kalitesini değerlendir.
 3. Bulgularını docs/04-review.md dosyasına bu görev başlığıyla ekle. Düzeltmeyi sen yapma; net ve uygulanabilir geri bildirim ver.
 4. Düzeltme gerekiyorsa yanıtının son satırına aynen \`KARAR: DUZELTME\` yaz.
@@ -552,7 +585,7 @@ ${currentTask || "(görev metni bulunamadı; docs/task-current.md dosyasını ok
 """
 
 Görev:
-1. docs/task-current.md ve docs/03-dev-report.md dosyalarını oku.
+1. docs/task-current.md dosyasını ve docs/03-dev-report.md içinden yalnızca bu göreve ait son bölümü oku. Dosya çok uzunsa tamamını okuma.
 2. Yalnızca bu görevin çıktısını test et. Uygulamayı çalıştır; arayüz testi uygunsa arayüz testi yap, API testi mümkünse API testi yap. Gerekli otomatik testleri yazabilirsin.
 3. docs/05-test.md dosyasına bu görev için test senaryolarını, çalıştırılan komutları, sonuçları ve bulunan hataları ekle.
 4. Commit'in atıldığını doğrula (\`git log --oneline -1\`). Commit yoksa \`KARAR: DUZELTME\` yaz.
