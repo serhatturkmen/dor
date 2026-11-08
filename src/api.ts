@@ -21,7 +21,7 @@ import type {
   UsageSnapshot,
 } from "./types";
 
-export const APP_VERSION = "1.0.6";
+export const APP_VERSION = "1.0.7";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -294,8 +294,20 @@ function demoCheck(settings: Settings): UpdateCheck {
   if (forced === false) {
     return {
       ...base,
-      notes: "Depo güncel (demo)",
-      git: gitBase,
+      notes:
+        settings.updateMode === "release"
+          ? "Uygulama güncel (demo)"
+          : "Depo güncel (demo)",
+      ...(settings.updateMode === "git" ? { git: gitBase } : {}),
+    };
+  }
+
+  if (settings.updateMode === "release") {
+    return {
+      ...base,
+      latestVersion: "1.1.0",
+      available: true,
+      notes: "Sürüm 1.1.0 (demo)\n\nYeni sürüm notları burada görünür.",
     };
   }
 

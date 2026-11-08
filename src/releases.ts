@@ -21,6 +21,21 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.7",
+    title: "GitHub Releases ile güncelleme",
+    date: "Kasım 2026",
+    highlights: [
+      "Güncellemeler artık GitHub Releases'taki .deb paketinden indirilip kurulur; git çekme, Rust ve npm derlemesi gerekmez.",
+      "Güncelleme dakikalar yerine saniyeler sürer; yönetici parolası yalnızca kurulum anında istenir.",
+      "Her sürüm için otomatik etiket ve release: `npm run release` sonrası .deb GitHub Actions'ta derlenip yayına eklenir.",
+      "Ayarlar → Güncelleme bölümünde yöntem seçimi: GitHub Releases (önerilen), Git deposu (çek ve derle) veya kapalı.",
+    ],
+    notes: [
+      "Gizli depolarda release bilgisi ve paket indirmesi için repo okuma yetkili bir GitHub token gerekir.",
+      "Eski git tabanlı güncelleme yöntemi isteğe bağlı olarak korunur; varsayılan artık GitHub Releases.",
+    ],
+  },
+  {
     version: "1.0.6",
     title: "Claude çalışırken mesaj yazma",
     date: "Kasım 2026",

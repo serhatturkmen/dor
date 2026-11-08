@@ -1,0 +1,88 @@
+name: Release
+
+# `npm run release` etiketi push ettiğinde devreye girer:
+# .deb paketini derler ve GitHub Release'ine ekler.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Yayınlanacak etiket (örn. v1.0.7)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Depoyu çek
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Node kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Rust kur
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust önbelleği
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Sistem bağımlılıkları
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl wget file \
+            libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Bağımlılıkları kur
+        run: npm ci
+
+      - name: Sürüm tutarlılığını doğrula
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          TAG="${TAG#v}"
+          PKG="$(node -p "require('./package.json').version")"
+          CARGO="$(sed -n '/^\[package\]/,/^\[/p' src-tauri/Cargo.toml | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)"
+          API="$(sed -n 's/.*APP_VERSION = "\(.*\)".*/\1/p' src/api.ts | head -1)"
+          echo "tag=$TAG package=$PKG cargo=$CARGO api=$API"
+          test "$TAG" = "$PKG" && test "$PKG" = "$CARGO" && test "$CARGO" = "$API"
+
+      - name: Release notlarını üret
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          node scripts/release-notes.mjs "${TAG#v}" > release-notes.md
+          test -s release-notes.md || echo "Sürüm $TAG" > release-notes.md
+          cat release-notes.md
+
+      - name: Derle (.deb)
+        run: npm run app:build
+
+      - name: Release oluştur
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.event.inputs.tag || github.ref_name }}
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          body_path: release-notes.md
+          files: src-tauri/target/release/bundle/deb/*.deb
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

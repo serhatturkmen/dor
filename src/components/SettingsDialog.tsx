@@ -63,7 +63,9 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
   const [envText, setEnvText] = useState(() => JSON.stringify(settings.envExtra || {}, null, 2));
   const [envError, setEnvError] = useState("");
   const [showToken, setShowToken] = useState(false);
-  const [updateBusy, setUpdateBusy] = useState<"" | "check" | "pull" | "build">("");
+  const [updateBusy, setUpdateBusy] = useState<"" | "check" | "apply" | "pull" | "build">(
+    "",
+  );
   const [updateNote, setUpdateNote] = useState("");
   const [updateError, setUpdateError] = useState("");
 
@@ -120,17 +122,19 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     setDraft((prev) => ({ ...prev, [key]: value }));
   };
 
-  /** Elle güncelleme adımları: denetle, çek, derle+kur. */
-  const runUpdateStep = async (step: "check" | "pull" | "build") => {
+  /** Elle güncelleme adımları: denetle, indir+kur (release) veya çek/derle (git). */
+  const runUpdateStep = async (step: "check" | "apply" | "pull" | "build") => {
     if (updateBusy) return;
     setUpdateBusy(step);
     setUpdateError("");
     setUpdateNote(
       step === "check"
         ? "Denetleniyor…"
-        : step === "pull"
-          ? "Git’ten çekiliyor…"
-          : "Derleniyor… birkaç dakika sürebilir.",
+        : step === "apply"
+          ? "Paket indirilip kuruluyor…"
+          : step === "pull"
+            ? "Git’ten çekiliyor…"
+            : "Derleniyor… birkaç dakika sürebilir.",
     );
     try {
       if (step === "check") {
@@ -138,6 +142,14 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
         if (result.error) {
           setUpdateNote("");
           setUpdateError(result.error);
+          return;
+        }
+        if (draft.updateMode === "release") {
+          setUpdateNote(
+            result.available
+              ? `Yeni sürüm hazır: ${result.currentVersion} → ${result.latestVersion}.\n\n${result.notes}`
+              : `Uygulama güncel (sürüm ${result.currentVersion}).`,
+          );
           return;
         }
         const behind = result.git?.behind ?? 0;
@@ -149,6 +161,8 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               }. “Derle ve kur” ile yükle.${repo}`
             : `Depo güncel görünüyor (sürüm ${result.currentVersion}). Sürüm numarası artmadıysa “Derle ve kur” ile mevcut kodu yine de kurabilirsin.${repo}`,
         );
+      } else if (step === "apply") {
+        setUpdateNote(await api.updateApply(draft));
       } else if (step === "pull") {
         setUpdateNote(await api.updateGitPull(draft));
       } else {
@@ -590,23 +604,25 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
           {tab === "update" ? (
             <>
               <section className="settings-section">
-                <h4>GitHub güncellemesi</h4>
-                <div className="switch-row">
-                  <div>
-                    <div className="switch-title">GitHub'dan güncelle</div>
-                    <div className="switch-sub">
-                      origin dalındaki yeni commitleri kontrol et ve çek
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    className="switch"
-                    checked={draft.updateMode === "git"}
+                <h4>Güncelleme kaynağı</h4>
+                <label className="field">
+                  <span className="field-label">Yöntem</span>
+                  <select
+                    className="input"
+                    value={draft.updateMode}
                     onChange={(event) =>
-                      patch("updateMode", event.target.checked ? "git" : "off")
+                      patch("updateMode", event.target.value as Settings["updateMode"])
                     }
-                  />
-                </div>
+                  >
+                    <option value="release">GitHub Releases — .deb indir (önerilen)</option>
+                    <option value="git">Git deposu — çek ve derle</option>
+                    <option value="off">Kapalı</option>
+                  </select>
+                  <span className="field-hint">
+                    Release modunda yayınlanan .deb paketi indirilip kurulur; yerel git klonu,
+                    Rust veya npm gerekmez.
+                  </span>
+                </label>
                 <div className="switch-row">
                   <div>
                     <div className="switch-title">Açılışta kontrol et</div>
@@ -623,43 +639,61 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
 
               <section className="settings-section">
                 <h4>Depo</h4>
-                <label className="field">
-                  <span className="field-label">Depo klasörü</span>
-                  <div className="input-row">
+                {draft.updateMode === "release" ? (
+                  <label className="field">
+                    <span className="field-label">GitHub deposu</span>
                     <input
                       className="input mono"
-                      value={draft.updateGitDir}
-                      onChange={(event) => patch("updateGitDir", event.target.value)}
-                      placeholder="Boş = otomatik bul"
+                      value={draft.updateReleaseRepo}
+                      onChange={(event) => patch("updateReleaseRepo", event.target.value)}
+                      placeholder="owner/repo"
                     />
-                    <button
-                      className="secondary-btn"
-                      onClick={() => pickFolder("updateGitDir")}
-                      type="button"
-                    >
-                      <IconFolder size={14} />
-                      Seç
-                    </button>
-                  </div>
-                  <span className="field-hint">
-                    Boş bırakılırsa sırasıyla çalışma klasörü, ~/.local/share/dot-orkestraci/repo
-                    ve derleme klasörü denenir.
-                  </span>
-                </label>
+                    <span className="field-hint">
+                      Yayınlar bu depodan okunur (örn. DotTechProject/dor). Yerel git klonu
+                      gerekmez; boş bırakılırsa yerel origin adresinden çözülür.
+                    </span>
+                  </label>
+                ) : (
+                  <>
+                    <label className="field">
+                      <span className="field-label">Depo klasörü</span>
+                      <div className="input-row">
+                        <input
+                          className="input mono"
+                          value={draft.updateGitDir}
+                          onChange={(event) => patch("updateGitDir", event.target.value)}
+                          placeholder="Boş = otomatik bul"
+                        />
+                        <button
+                          className="secondary-btn"
+                          onClick={() => pickFolder("updateGitDir")}
+                          type="button"
+                        >
+                          <IconFolder size={14} />
+                          Seç
+                        </button>
+                      </div>
+                      <span className="field-hint">
+                        Boş bırakılırsa sırasıyla çalışma klasörü,
+                        ~/.local/share/dot-orkestraci/repo ve derleme klasörü denenir.
+                      </span>
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Dal</span>
+                      <input
+                        className="input mono"
+                        value={draft.updateGitBranch}
+                        onChange={(event) => patch("updateGitBranch", event.target.value)}
+                        placeholder="master"
+                      />
+                      <span className="field-hint">
+                        Varsayılan master. Dal bulunamazsa sırasıyla master ve main denenir.
+                      </span>
+                    </label>
+                  </>
+                )}
                 <label className="field">
-                  <span className="field-label">Dal</span>
-                  <input
-                    className="input mono"
-                    value={draft.updateGitBranch}
-                    onChange={(event) => patch("updateGitBranch", event.target.value)}
-                    placeholder="master"
-                  />
-                  <span className="field-hint">
-                    Varsayılan master. Dal bulunamazsa sırasıyla master ve main denenir.
-                  </span>
-                </label>
-                <label className="field">
-                  <span className="field-label">GitHub token (isteğe bağlı)</span>
+                  <span className="field-label">GitHub token (gizli depo için)</span>
                   <input
                     className="input mono"
                     type="password"
@@ -670,9 +704,9 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     placeholder="ghp_… / github_pat_…"
                   />
                   <span className="field-hint">
-                    Depo gizliyse: SSH anahtarın varsa boş bırakabilirsin. Anahtar yoksa repo
-                    erişimli bir token gir. Token yalnızca yerel state.json içinde (600 izin)
-                    saklanır ve süreç argümanlarına yazılmaz.
+                    Depo gizliyse release bilgisi ve .deb indirmesi için repo okuma yetkili bir
+                    token gerekir. Token yalnızca yerel state.json içinde (600 izin) saklanır ve
+                    süreç argümanlarına yazılmaz.
                   </span>
                 </label>
               </section>
@@ -680,9 +714,9 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               <section className="settings-section">
                 <h4>Bakım</h4>
                 <p className="field-hint">
-                  “Derle ve kur”, seçili depo klasöründeki mevcut kodu derleyip .deb paketini
-                  kurar; sürüm numarası değişmese de çalışır. Kurulum sırasında yönetici parolası
-                  istenir.
+                  {draft.updateMode === "release"
+                    ? "“Güncellemeyi denetle” yayındaki son sürümü sorgular; “İndir ve kur” .deb paketini indirip kurar. Kurulum sırasında yönetici parolası istenir."
+                    : "“Derle ve kur”, seçili depo klasöründeki mevcut kodu derleyip .deb paketini kurar; sürüm numarası değişmese de çalışır. Kurulum sırasında yönetici parolası istenir."}
                 </p>
                 <div className="input-row">
                   <button
@@ -693,22 +727,35 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                   >
                     {updateBusy === "check" ? "Denetleniyor…" : "Güncellemeyi denetle"}
                   </button>
-                  <button
-                    className="secondary-btn"
-                    type="button"
-                    disabled={updateBusy !== ""}
-                    onClick={() => void runUpdateStep("pull")}
-                  >
-                    {updateBusy === "pull" ? "Çekiliyor…" : "Git’ten çek"}
-                  </button>
-                  <button
-                    className="primary-btn"
-                    type="button"
-                    disabled={updateBusy !== ""}
-                    onClick={() => void runUpdateStep("build")}
-                  >
-                    {updateBusy === "build" ? "Derleniyor…" : "Derle ve kur"}
-                  </button>
+                  {draft.updateMode === "git" ? (
+                    <>
+                      <button
+                        className="secondary-btn"
+                        type="button"
+                        disabled={updateBusy !== ""}
+                        onClick={() => void runUpdateStep("pull")}
+                      >
+                        {updateBusy === "pull" ? "Çekiliyor…" : "Git’ten çek"}
+                      </button>
+                      <button
+                        className="primary-btn"
+                        type="button"
+                        disabled={updateBusy !== ""}
+                        onClick={() => void runUpdateStep("build")}
+                      >
+                        {updateBusy === "build" ? "Derleniyor…" : "Derle ve kur"}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="primary-btn"
+                      type="button"
+                      disabled={updateBusy !== "" || draft.updateMode === "off"}
+                      onClick={() => void runUpdateStep("apply")}
+                    >
+                      {updateBusy === "apply" ? "Kuruluyor…" : "İndir ve kur"}
+                    </button>
+                  )}
                 </div>
                 {updateNote ? (
                   <div className="field-hint mono" style={{ whiteSpace: "pre-wrap" }}>

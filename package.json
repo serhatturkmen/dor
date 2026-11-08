@@ -1,7 +1,7 @@
 {
   "name": "dot-orkestraci",
   "private": true,
-  "version": "1.0.6",
+  "version": "1.0.7",
   "type": "module",
   "description": "Dot Orkestraci Robot — Claude Code oturum orkestrasyonu",
   "scripts": {
@@ -11,6 +11,8 @@
     "tauri": "tauri",
     "icons": "tauri icon assets/logo.svg",
     "version:bump": "node scripts/bump-version.mjs",
+    "release": "node scripts/release.mjs",
+    "release:notes": "node scripts/release-notes.mjs",
     "app": "tauri dev",
     "app:build": "tauri build"
   },

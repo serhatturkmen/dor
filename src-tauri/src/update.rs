@@ -10,14 +10,18 @@ use crate::store;
 // ---------------------------------------------------------------------------
 //  GitHub tabanlı güncelleme
 //
-//  Tek kaynak GitHub deposudur (manifest yok):
+//  Varsayılan yol **GitHub Releases**'tır (release modu):
+//    * `api.github.com/repos/<owner/repo>/releases/latest` sorgulanır
+//    * yayındaki `.deb` paketi indirilir ve `pkexec apt-get install` ile kurulur
+//    * yerel git klonu, Rust ve npm gerekmez; güncelleme saniyeler sürer
+//
+//  İsteğe bağlı **git modu** kaynak ağacından çalışanlar içindir:
 //    * `git fetch` ile `origin/<dal>` karşılaştırılır (varsayılan dal: master)
 //    * `git merge --ff-only origin/<dal>` ile hızlı ileri alınır
 //    * istenirse `npm run app:build` + `pkexec apt-get install` ile derlenip kurulur
 //
-//  Gizli depolar için iki yol vardır:
-//    * SSH anahtarı (origin `git@github.com:…` ise normal `git fetch`)
-//    * GitHub token (HTTPS + GIT_ASKPASS; token süreç argümanlarına yazılmaz)
+//  Gizli depolar için GitHub token gerekir. Token, curl yapılandırma dosyasıyla
+//  verilir; süreç argümanlarına yazılmaz.
 // ---------------------------------------------------------------------------
 
 pub fn current_version() -> String {
@@ -96,12 +100,15 @@ fn is_newer(latest: &str, current: &str) -> bool {
     false
 }
 
-/// Eski `manifest` ayarı dâhil her şeyi GitHub moduna taşır.
+/// Eski `manifest` ayarı dâhil her şeyi release moduna taşır.
+///
+/// `git` yalnızca açıkça seçildiğinde korunur; `off` kapalı demektir.
 fn normalize_mode(raw: &str) -> String {
-    if raw.trim().eq_ignore_ascii_case("off") {
-        "off".to_string()
-    } else {
-        "git".to_string()
+    let mode = raw.trim().to_ascii_lowercase();
+    match mode.as_str() {
+        "off" => "off".to_string(),
+        "git" => "git".to_string(),
+        _ => "release".to_string(),
     }
 }
 
@@ -440,6 +447,321 @@ fn git_info(settings: &Settings) -> GitInfo {
 }
 
 // ---------------------------------------------------------------------------
+//  GitHub Releases
+// ---------------------------------------------------------------------------
+#[derive(Debug, Clone, Default)]
+struct ReleaseAsset {
+    name: String,
+    size: u64,
+    /// `api.github.com/.../releases/assets/<id>` — gizli depolarda da çalışır.
+    api_url: String,
+    browser_url: String,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ReleaseInfo {
+    tag: String,
+    version: String,
+    title: String,
+    notes: String,
+    asset: Option<ReleaseAsset>,
+}
+
+/// Geçici dosyayı kapsam dışına çıkınca siler.
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Token'ı süreç argümanlarına koymadan curl'e veren yapılandırma dosyası.
+fn curl_config(token: &str, accept: &str) -> Result<TempFile, String> {
+    let path = std::env::temp_dir().join(format!(
+        "dot-dor-curl-{}-{}.conf",
+        std::process::id(),
+        now_ts()
+    ));
+    let escape = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut body = String::new();
+    body.push_str(&format!("header = \"Accept: {}\"\n", escape(accept)));
+    body.push_str("header = \"X-GitHub-Api-Version: 2022-11-28\"\n");
+    body.push_str("header = \"User-Agent: dot-orkestraci\"\n");
+    let token = token.trim();
+    if !token.is_empty() {
+        body.push_str(&format!(
+            "header = \"Authorization: Bearer {}\"\n",
+            escape(token)
+        ));
+    }
+    fs::write(&path, body).map_err(|err| format!("curl yapılandırması yazılamadı: {err}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(TempFile(path))
+}
+
+fn http_error(stderr: &str) -> String {
+    let text = stderr.trim();
+    if text.contains("404") {
+        return "Yayın bulunamadı. Depoda henüz release yok ya da depo gizli ve token girilmemiş (Ayarlar → Güncelleme).".into();
+    }
+    if text.contains("401") || text.contains("403") {
+        return "GitHub erişimi reddedildi. Depo gizliyse Ayarlar → Güncelleme bölümüne depo erişimli bir token gir.".into();
+    }
+    let lower = text.to_lowercase();
+    if lower.contains("could not resolve")
+        || lower.contains("timed out")
+        || lower.contains("failed to connect")
+        || lower.contains("ssl")
+    {
+        return format!("GitHub'a ulaşılamadı: {text}");
+    }
+    format!("GitHub isteği başarısız: {text}")
+}
+
+fn curl_text(url: &str, token: &str, accept: &str) -> Result<String, String> {
+    let config = curl_config(token, accept)?;
+    let out = Command::new("curl")
+        .args(["--fail", "--silent", "--show-error", "--location", "--max-time", "60"])
+        .arg("--config")
+        .arg(&config.0)
+        .arg(url)
+        .output()
+        .map_err(|err| format!("curl çalıştırılamadı: {err}"))?;
+    if !out.status.success() {
+        return Err(http_error(&String::from_utf8_lossy(&out.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn curl_download(url: &str, token: &str, dest: &Path) -> Result<(), String> {
+    let config = curl_config(token, "application/octet-stream")?;
+    let out = Command::new("curl")
+        .args([
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--max-time",
+            "900",
+            "--output",
+        ])
+        .arg(dest)
+        .arg("--config")
+        .arg(&config.0)
+        .arg(url)
+        .output()
+        .map_err(|err| format!("curl çalıştırılamadı: {err}"))?;
+    if !out.status.success() {
+        return Err(http_error(&String::from_utf8_lossy(&out.stderr)));
+    }
+    let size = fs::metadata(dest).map(|meta| meta.len()).unwrap_or(0);
+    if size == 0 {
+        return Err("İndirilen paket boş".into());
+    }
+    Ok(())
+}
+
+/// `owner/repo`, `https://github.com/owner/repo` veya SSH adresini çözer.
+fn repo_slug(raw: &str) -> Option<String> {
+    let text = raw.trim();
+    if let Some(slug) = github_slug(text) {
+        return Some(slug);
+    }
+    let cleaned = text.trim_end_matches(".git").trim_start_matches('/');
+    let parts: Vec<&str> = cleaned.split('/').filter(|part| !part.is_empty()).collect();
+    if parts.len() == 2
+        && !parts[0].contains(':')
+        && !parts[0].contains(' ')
+        && !parts[1].contains(' ')
+    {
+        Some(format!("{}/{}", parts[0], parts[1]))
+    } else {
+        None
+    }
+}
+
+/// Release deposunu ayardan, yoksa yerel `origin` adresinden çözer.
+fn release_repo(settings: &Settings) -> Result<String, String> {
+    let configured = settings.update_release_repo.trim();
+    let raw = if configured.is_empty() {
+        origin_url(&repo_dir(settings))
+    } else {
+        configured.to_string()
+    };
+    repo_slug(&raw).ok_or_else(|| {
+        "Depo bilgisi çözümlenemedi. Ayarlar → Güncelleme → Depo alanına owner/repo gir.".to_string()
+    })
+}
+
+fn parse_release(text: &str) -> Result<ReleaseInfo, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|err| format!("Release yanıtı okunamadı: {err}"))?;
+
+    let tag = value
+        .get("tag_name")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if tag.is_empty() {
+        return Err("Release yanıtında sürüm etiketi (tag) yok".into());
+    }
+
+    let title = value
+        .get("name")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let notes = value
+        .get("body")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    let mut candidates: Vec<ReleaseAsset> = Vec::new();
+    if let Some(assets) = value.get("assets").and_then(|item| item.as_array()) {
+        for asset in assets {
+            let name = asset
+                .get("name")
+                .and_then(|item| item.as_str())
+                .unwrap_or("")
+                .to_string();
+            if !name.to_lowercase().ends_with(".deb") {
+                continue;
+            }
+            candidates.push(ReleaseAsset {
+                name,
+                size: asset.get("size").and_then(|item| item.as_u64()).unwrap_or(0),
+                api_url: asset
+                    .get("url")
+                    .and_then(|item| item.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                browser_url: asset
+                    .get("browser_download_url")
+                    .and_then(|item| item.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+            });
+        }
+    }
+
+    // Mimarîye uyan paketi, yoksa en büyük .deb paketini seç.
+    let asset = candidates
+        .iter()
+        .filter(|item| item.name.contains("amd64"))
+        .max_by_key(|item| item.size)
+        .or_else(|| candidates.iter().max_by_key(|item| item.size))
+        .cloned();
+
+    Ok(ReleaseInfo {
+        version: tag.trim_start_matches(['v', 'V']).to_string(),
+        tag,
+        title,
+        notes,
+        asset,
+    })
+}
+
+fn release_latest(settings: &Settings) -> Result<ReleaseInfo, String> {
+    let repo = release_repo(settings)?;
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let text = curl_text(&url, &settings.update_git_token, "application/vnd.github+json")?;
+    parse_release(&text)
+}
+
+/// Metnin başından en fazla `max` karakter döndürür.
+fn head(text: &str, max: usize) -> String {
+    let trimmed = text.trim();
+    if trimmed.chars().count() <= max {
+        return trimmed.to_string();
+    }
+    let mut out: String = trimmed.chars().take(max).collect();
+    out.push('…');
+    out
+}
+
+fn release_notes(info: &ReleaseInfo) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !info.title.is_empty() {
+        parts.push(info.title.clone());
+    }
+    if !info.notes.is_empty() {
+        parts.push(head(&info.notes, 1200));
+    }
+    if parts.is_empty() {
+        format!("v{} yayınlandı", info.version)
+    } else {
+        parts.join("\n\n")
+    }
+}
+
+fn release_check(settings: &Settings, result: &mut UpdateCheck) {
+    match release_latest(settings) {
+        Ok(info) => {
+            result.latest_version = if info.version.is_empty() {
+                result.current_version.clone()
+            } else {
+                info.version.clone()
+            };
+            result.available = is_newer(&info.version, &result.current_version);
+            result.notes = if result.available {
+                release_notes(&info)
+            } else {
+                format!("Uygulama güncel (v{}).", result.current_version)
+            };
+            if info.asset.is_none() && result.available {
+                result.error = format!("v{} yayınında .deb paketi yok", info.version);
+                result.available = false;
+            }
+        }
+        Err(error) => {
+            result.error = error.clone();
+            result.notes = error;
+            result.latest_version = result.current_version.clone();
+        }
+    }
+}
+
+fn release_apply(settings: &Settings) -> Result<String, String> {
+    let info = release_latest(settings)?;
+    let current = current_version();
+    if !is_newer(&info.version, &current) {
+        return Ok(format!("Zaten güncel: v{current}."));
+    }
+    let asset = info
+        .asset
+        .as_ref()
+        .ok_or_else(|| format!("v{} yayınında .deb paketi yok", info.version))?;
+
+    let dest = std::env::temp_dir().join(format!("dot-dor-{}.deb", info.version));
+    let _guard = TempFile(dest.clone());
+    let url = if asset.api_url.is_empty() {
+        asset.browser_url.as_str()
+    } else {
+        asset.api_url.as_str()
+    };
+    if url.is_empty() {
+        return Err("Paket indirme adresi bulunamadı".into());
+    }
+
+    curl_download(url, &settings.update_git_token, &dest)?;
+    let install = install_deb(&dest)?;
+
+    Ok(format!(
+        "v{} paketi indirildi ve kuruldu.\n{}\n\nYeni sürüm için uygulamayı yeniden başlatın.",
+        info.version, install
+    ))
+}
+
+// ---------------------------------------------------------------------------
 //  Kontrol
 // ---------------------------------------------------------------------------
 pub fn check(settings: &Settings) -> UpdateCheck {
@@ -453,6 +775,11 @@ pub fn check(settings: &Settings) -> UpdateCheck {
 
     if mode == "off" {
         result.error = "Güncelleme kaynağı kapalı (Ayarlar → Güncelleme)".into();
+        return result;
+    }
+
+    if mode != "git" {
+        release_check(settings, &mut result);
         return result;
     }
 
@@ -681,8 +1008,19 @@ pub fn schedule_restart() -> Result<(), String> {
     Ok(())
 }
 
-/// Tek tıkla güncelleme: gerekirse GitHub'dan çek, sonra derle ve kur.
+/// Tek tıkla güncelleme.
+///
+/// Release modunda `.deb` paketi indirilip kurulur; git modunda depo çekilip
+/// yerelde derlenir.
 pub fn apply(settings: &Settings) -> Result<String, String> {
+    let mode = normalize_mode(&settings.update_mode);
+    if mode == "off" {
+        return Err("Güncelleme kaynağı kapalı (Ayarlar → Güncelleme)".into());
+    }
+    if mode != "git" {
+        return release_apply(settings);
+    }
+
     let info = git_info(settings);
     if !info.repo {
         return Err(if info.error.is_empty() {
@@ -740,11 +1078,52 @@ mod tests {
     }
 
     #[test]
-    fn manifest_mode_moves_to_github() {
-        assert_eq!(normalize_mode("manifest"), "git");
-        assert_eq!(normalize_mode(""), "git");
+    fn legacy_modes_move_to_release() {
+        assert_eq!(normalize_mode("manifest"), "release");
+        assert_eq!(normalize_mode(""), "release");
+        assert_eq!(normalize_mode("release"), "release");
         assert_eq!(normalize_mode("git"), "git");
         assert_eq!(normalize_mode("off"), "off");
+    }
+
+    #[test]
+    fn repo_slugs_are_parsed() {
+        assert_eq!(repo_slug("DotTechProject/dor").as_deref(), Some("DotTechProject/dor"));
+        assert_eq!(
+            repo_slug("https://github.com/DotTechProject/dor.git").as_deref(),
+            Some("DotTechProject/dor")
+        );
+        assert_eq!(
+            repo_slug("git@github.com:DotTechProject/dor.git").as_deref(),
+            Some("DotTechProject/dor")
+        );
+        assert_eq!(repo_slug("sadece-bir-ad"), None);
+    }
+
+    #[test]
+    fn release_json_parses_deb_asset() {
+        let json = r#"{
+            "tag_name": "v1.2.3",
+            "name": "Sürüm 1.2.3",
+            "body": "Yenilikler",
+            "assets": [
+                {"name": "README.txt", "size": 10, "url": "u0", "browser_download_url": "b0"},
+                {"name": "Dot Orkestraci Robot_1.2.3_amd64.deb", "size": 42, "url": "u1", "browser_download_url": "b1"}
+            ]
+        }"#;
+        let info = parse_release(json).unwrap();
+        assert_eq!(info.version, "1.2.3");
+        assert_eq!(info.tag, "v1.2.3");
+        assert_eq!(info.title, "Sürüm 1.2.3");
+        let asset = info.asset.unwrap();
+        assert_eq!(asset.name, "Dot Orkestraci Robot_1.2.3_amd64.deb");
+        assert_eq!(asset.size, 42);
+        assert_eq!(asset.api_url, "u1");
+    }
+
+    #[test]
+    fn release_without_tag_is_rejected() {
+        assert!(parse_release(r#"{"assets": []}"#).is_err());
     }
 
     #[test]

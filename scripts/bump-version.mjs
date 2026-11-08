@@ -73,6 +73,9 @@ replaceOnce(FILES.tauriConf, /("version":\s*")[^"]+(")/, `$1${to}$2`, "tauri.con
 console.log(`Sürüm ${from} → ${to}`);
 console.log("");
 console.log("Sırada:");
-console.log(`  1. src/releases.ts dosyasına "${to}" kaydını ekle (yoksa yenilikler penceresi açılmaz).`);
-console.log("  2. npm run build && npm run app:build");
-console.log("  3. Commit + push; kurulu uygulama yeni sürümü artık görecek.");
+console.log(`  1. src/releases.ts dosyasına "${to}" kaydını ekle (release notu ve yenilikler penceresi buradan gelir).`);
+console.log("  2. Değişiklikleri commit et.");
+console.log("  3. npm run release");
+console.log("");
+console.log("`npm run release` etiketi push eder; GitHub Actions .deb paketini derleyip");
+console.log("GitHub Release'ine ekler. Kurulu uygulama bu paketi doğrudan indirir.");

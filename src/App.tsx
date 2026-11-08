@@ -259,14 +259,18 @@ export default function App() {
     [showToast],
   );
 
-  /** Gerekirse GitHub'dan çeker, derler ve .deb paketini kurar. */
+  /** Release modunda .deb indirir; git modunda çekip derler ve kurar. */
   const installUpdate = useCallback(async () => {
     const settings = stateRef.current?.settings;
     if (!settings || updateBusy.current) return;
 
     updateBusy.current = true;
     setUpdatePhase("updating");
-    showToast("Güncelleniyor… Derleme birkaç dakika sürebilir.");
+    showToast(
+      settings.updateMode === "git"
+        ? "Güncelleniyor… Derleme birkaç dakika sürebilir."
+        : "Güncelleniyor… Paket indirilip kurulacak.",
+    );
     try {
       await api.updateApply(settings);
       setUpdatePhase("idle");
@@ -479,14 +483,19 @@ export default function App() {
         if (loaded.settings && loaded.settings.snap === 8) {
           loaded.settings = { ...loaded.settings, snap: 32 };
         }
-        // Eski manifest modu GitHub'a taşındı; dal varsayılanı master.
+        // Güncelleme ayarlarını göç ettir.
+        // 1.0.7 öncesinde varsayılan git moduydu; artık GitHub Releases'tan
+        // .deb indirilir. `updateReleaseRepo` alanının yokluğu eski kaydı gösterir.
         const rawSettings = loaded.settings as Settings & {
           updateMode?: string;
           updateGitToken?: string;
+          updateReleaseRepo?: string;
         };
         const rawMode = String(rawSettings.updateMode ?? "");
         const rawBranch = String(rawSettings.updateGitBranch ?? "").trim();
+        const legacyUpdateSettings = typeof rawSettings.updateReleaseRepo !== "string";
         const updateMigrated =
+          legacyUpdateSettings ||
           rawMode === "manifest" ||
           rawBranch === "main" ||
           rawBranch === "" ||
@@ -494,7 +503,18 @@ export default function App() {
         if (updateMigrated) {
           loaded.settings = {
             ...loaded.settings,
-            updateMode: rawMode === "off" ? "off" : "git",
+            updateMode:
+              rawMode === "off"
+                ? "off"
+                : legacyUpdateSettings
+                  ? "release"
+                  : rawMode === "git"
+                    ? "git"
+                    : "release",
+            updateReleaseRepo:
+              typeof rawSettings.updateReleaseRepo === "string"
+                ? rawSettings.updateReleaseRepo
+                : "DotTechProject/dor",
             updateGitBranch: rawBranch === "main" || rawBranch === "" ? "master" : rawBranch,
             updateGitToken:
               typeof rawSettings.updateGitToken === "string" ? rawSettings.updateGitToken : "",

@@ -16,17 +16,23 @@ Claude Code oturumlarını taşınabilir/boyutlandırılabilir kartlar hâlinde 
 - **Üst şerit** — uygulama simgesi, saat/tarih, kalan kullanım oranı, toplam çıktı sayısı ve ayarlar.
 - **İçe aktarma** — `~/.claude/projects` altındaki mevcut oturumlar taranıp panoya eklenebilir.
 - **Silme** — kart menüsünden ya da sohbet penceresindeki çöp kutusundan: *Sadece panodan kaldır* (geçmiş korunur) veya *Geçmişiyle birlikte sil* (transkript dosyası da silinir, onay ister). Kartın sağ üstündeki çöp kutusu da onay penceresini açar.
-- **Güncelleme (GitHub)** — sağ üstteki ↻ butonu `origin/master` dalını `git fetch` ile kontrol eder; **GitHub'dan çek** hızlı ileri alır, **Derle ve kur** yeni `.deb` paketini üretip `pkexec` ile kurar. Gizli depolar için SSH anahtarı veya GitHub token'ı kullanılabilir.
+- **Güncelleme (GitHub Releases)** — sağ üstteki ↻ butonu son yayını (`releases/latest`) kontrol eder; yeni sürüm varsa `.deb` paketi indirilip `pkexec` ile kurulur. Yerel git klonu, Rust veya npm gerekmez. Gizli depolar için repo okuma yetkili bir GitHub token'ı kullanılır. İsteğe bağlı olarak eski “git çek + derle” yöntemi de seçilebilir.
 - **Türkçe arayüz**, koyu/açık tema.
 
 ## Kurulum
 
 ### Hazır paket (.deb)
 
-Depoyu derledikten sonra oluşan paketle kurulum yapabilirsin:
+En kolay yol, [Releases](https://github.com/DotTechProject/dor/releases/latest) sayfasındaki `.deb` paketini indirip kurmaktır:
 
 ```bash
-sudo apt install "./src-tauri/target/release/bundle/deb/Dot Orkestraci Robot_1.0.0_amd64.deb"
+sudo apt install "./Dot Orkestraci Robot_1.0.7_amd64.deb"
+```
+
+Depoyu kendin derlediysen oluşan paketle de kurabilirsin:
+
+```bash
+sudo apt install "./src-tauri/target/release/bundle/deb/Dot Orkestraci Robot_1.0.7_amd64.deb"
 ```
 
 `apt` yerine `dpkg` kullanacaksan eksik bağımlılıkları da tamamla:
@@ -233,13 +239,13 @@ Sağlayıcı **Evren LLM** ise (`ANTHROPIC_BASE_URL` evren sunucusunu gösteriyo
 
 ## Güncelleme
 
-Tek kaynak **GitHub deposudur**; ayrı bir manifest dosyası yoktur. Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** doğrudan güncelleme akışını yürütür:
+Varsayılan kaynak **GitHub Releases**'tır. Her sürüm için yayınlanan `.deb` paketi indirilip kurulur; depo çekilmez ve yerelde derleme yapılmaz. Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** doğrudan güncelleme akışını yürütür:
 
 | Buton durumu | Görünüm | Tıklanınca |
 |---|---|---|
-| Boşta | ↻ ok | `git fetch` ile GitHub kontrol edilir. |
+| Boşta | ↻ ok | `releases/latest` sorgulanır. |
 | Kontrol ediliyor | Yeşil dönen ok | — (kontrol bitene kadar kilitli) |
-| Güncelleme var | Yeşil indirme oku | Depo çekilir, derlenir ve `.deb` kurulur. |
+| Güncelleme var | Yeşil indirme oku | `.deb` indirilir ve kurulur. |
 | Güncelleniyor | Yeşil, nabız atan indirme oku | — (kurulum bitene kadar kilitli) |
 
 Kontrol sonucu güncelleme yoksa buton ilk hâline (↻) döner. Sonuçlar ve hatalar pencere yerine kısa bildirim (toast) olarak gösterilir.
@@ -248,21 +254,45 @@ Kontrol sonucu güncelleme yoksa buton ilk hâline (↻) döner. Sonuçlar ve ha
 
 | Alan | Açıklama |
 |---|---|
-| **GitHub'dan güncelle** | Aç/kapat. Kapalıyken buton yalnızca “güncelleme kapalı” bildirimi verir. |
+| **Yöntem** | *GitHub Releases* (önerilen), *Git deposu* (eski yöntem) veya *Kapalı*. |
 | **Açılışta kontrol et** | Uygulama açılırken bir kez sessizce kontrol edilir; güncelleme varsa buton indirme okuna dönüşür. |
-| **Depo klasörü** | Boş bırakılırsa otomatik aranır. |
-| **Dal** | Varsayılan `master`. Dal bulunamazsa sırasıyla `master` ve `main` denenir. |
-| **GitHub token** | Yalnızca gizli depo ve SSH anahtarı yoksa gerekir. |
+| **GitHub deposu** | Release modunda `owner/repo` (örn. `DotTechProject/dor`). Yerel klon gerekmez. |
+| **Depo klasörü / Dal** | Yalnızca git modunda kullanılır. |
+| **GitHub token** | Gizli depolarda release bilgisi ve `.deb` indirmesi için repo okuma yetkili bir token gerekir. |
 
-Depo klasörü boşsa sırasıyla şu konumlar denenir: `DOT_ORKESTRACI_REPO` ortam değişkeni → çalışma klasörü → `~/.local/share/dot-orkestraci/repo` → derleme klasörü.
+### Release akışı
 
-### Akış
+1. **Kontrol** — `https://api.github.com/repos/<owner/repo>/releases/latest` sorgulanır ve `tag_name` çalışan sürümle karşılaştırılır.
+2. **İndirme** — yayındaki `amd64` `.deb` paketi geçici dosyaya indirilir; dosyanın gerçek bir `.deb` olduğu doğrulanır.
+3. **Kurulum** — `pkexec apt-get install --reinstall` ile kurulur; ardından uygulama kendini yeniden başlatır.
 
-1. **Kontrol** — `git fetch origin <dal>`; `origin/<dal>` ile yerel `HEAD` karşılaştırılır. Geride commit varsa buton indirme okuna dönüşür.
-2. **Çekme** — indirme okuna basıldığında `git merge --ff-only origin/<dal>` çalışır. Çalışma ağacında kaydedilmemiş değişiklik varsa çekme reddedilir ve hata bildirilir.
-3. **Derle ve kur** — `npm run app:build` çalıştırılır, `src-tauri/target/release/bundle/deb/*.deb` içinden en yeni paket seçilir ve `pkexec apt-get install --reinstall` ile kurulur. `--reinstall`, sürüm numarası değişmemiş olsa bile yeni derlemenin diske yazılmasını sağlar. Kurulum başarılıysa uygulama kendini otomatik olarak yeniden başlatır. Çalışma ağacındaki kaydedilmemiş değişiklikler de derlemeye dâhil edilir.
+Token, curl yapılandırma dosyasıyla verilir; süreç argümanlarına yazılmaz.
 
-Bu makinede sudo olmadan derleme için `~/.local/sysroot/env.sh` varsa derleme öncesi otomatik yüklenir.
+### Git modu (isteğe bağlı)
+
+Git modu seçilirse eski akış korunur: `git fetch` ile `origin/<dal>` karşılaştırılır, `git merge --ff-only` ile çekilir, `npm run app:build` ile derlenir ve `.deb` kurulur. Depo klasörü boşsa sırasıyla `DOT_ORKESTRACI_REPO` ortam değişkeni → çalışma klasörü → `~/.local/share/dot-orkestraci/repo` → derleme klasörü denenir. Bu makinede sudo olmadan derleme için `~/.local/sysroot/env.sh` varsa otomatik yüklenir.
+
+### Sürüm yayınlama
+
+Her sürümde etiket ve GitHub Release'i otomatik oluşur:
+
+```bash
+npm run version:bump 1.0.8   # beş dosyadaki sürümü birlikte günceller
+# src/releases.ts içine 1.0.8 kaydını ekle
+git add -A && git commit -m "Sürüm 1.0.8"
+npm run release               # v1.0.8 etiketini push eder
+```
+
+`npm run release` yalnızca etiketi oluşturup push eder; `.github/workflows/release.yml` tetiklenir, `.deb` paketini derler ve GitHub Release'ine ekler. Böylece yerelde derleme ve token gerekmez.
+
+CI istemiyorsan yerel mod:
+
+```bash
+npm run app:build
+GITHUB_TOKEN=ghp_… npm run release -- --local
+```
+
+Yerel mod paketi yükler ve release'i token ile oluşturur. `--dry-run` yalnızca yapılacakları yazdırır, `--no-push` etiketi yerelde bırakır.
 
 ### Sürüm notları penceresi
 

@@ -50,7 +50,10 @@ export interface Settings {
   dailyBudgetTokens: number;
   usageRefreshS: number;
   theme: "dark" | "light" | "system";
-  updateMode: "off" | "git";
+  /** `release`: GitHub Releases'tan .deb indir; `git`: depodan çekip derle. */
+  updateMode: "off" | "release" | "git";
+  /** Release modunda `owner/repo` (yerel klon gerekmez). */
+  updateReleaseRepo: string;
   updateGitDir: string;
   updateGitBranch: string;
   /** Gizli GitHub depoları için PAT (state.json içinde 600 izinle saklanır). */
