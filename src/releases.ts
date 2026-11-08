@@ -21,6 +21,20 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.4",
+    title: "Daha sade sohbet ve bellek tasarrufu",
+    date: "Kasım 2026",
+    highlights: [
+      "Sohbette yalnızca tamamlanmış sonuç, hatalar ve izin soruları gösterilir; token token akış ve araç/terminal komutları ekrana basılmaz.",
+      "İzin penceresine “Her zaman izin ver” seçeneği eklendi; benzer çağrılar bir daha sorulmaz.",
+      "Terminal kartlarında komut çıktısı artık gerçekten yakalanıp gösteriliyor.",
+    ],
+    notes: [
+      "Yanıt üretilirken “Claude çalışıyor” göstergesi görünür; metin yalnızca tur bitince tek parça olarak gelir.",
+      "Araç çağrılarının ayrıntıları sohbet geçmişinde de gösterilmez.",
+    ],
+  },
+  {
     version: "1.0.3",
     title: "Bağlam sıfırlama ve elle kurulum",
     highlights: [
