@@ -21,6 +21,15 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.5",
+    title: "Terminalde boş mesaj düzeltmesi",
+    date: "Kasım 2026",
+    highlights: [
+      "Çıktısı olmayan terminal komutları artık boş satır yerine “(çıktı yok)” gösteriyor.",
+      "Terminal kartı önizlemesi boş satırlar yerine son dolu satırı gösteriyor.",
+    ],
+  },
+  {
     version: "1.0.4",
     title: "Daha sade sohbet ve bellek tasarrufu",
     date: "Kasım 2026",

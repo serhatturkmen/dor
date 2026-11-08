@@ -1542,10 +1542,12 @@ export default function App() {
   const appendTerminal = useCallback(
     (id: string, lines: string[]) => {
       if (lines.length === 0) return;
+      // Önizlemede boş satır görünmesin; son dolu satır kullanılır.
+      const preview = [...lines].reverse().find((line) => line.trim() !== "");
       updateSession(id, (session) => ({
         ...session,
         terminalLog: [...(session.terminalLog || []), ...lines],
-        lastPreview: lines[lines.length - 1],
+        lastPreview: preview ?? session.lastPreview,
         lastRole: "assistant",
         lastActivity: now(),
         outputs: session.outputs + 1,

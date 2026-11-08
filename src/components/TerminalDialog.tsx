@@ -47,9 +47,12 @@ export function TerminalDialog({
     onAppend([`$ ${command}`]);
     try {
       const result = await api.terminalRun(session.id, session.cwd, command, settings);
-      const lines = (result.output || "").replace(/\s+$/, "").split("\n");
+      // Çıktı boşsa `"".split("\n")` boş bir satır üretir; log'a boş mesaj
+      // düşmemesi için yalnızca gerçekten metin varsa satırlara bölünür.
+      const text = (result.output || "").replace(/\s+$/, "");
+      const lines = text ? text.split("\n") : [];
       const tail = result.code !== 0 ? [`(çıkış kodu ${result.code})`] : [];
-      onAppend([...lines, ...tail]);
+      onAppend(lines.length === 0 && tail.length === 0 ? ["(çıktı yok)"] : [...lines, ...tail]);
     } catch (err) {
       onAppend([`Komut çalıştırılamadı: ${String(err)}`]);
     } finally {
