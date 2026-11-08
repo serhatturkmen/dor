@@ -21,6 +21,16 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.9",
+    title: "Görev bildirimleri artık kullanıcı mesajı gibi görünmüyor",
+    date: "Kasım 2026",
+    highlights: [
+      "Arka planda kalan Claude görevlerinin “önceki oturum bitmeden tamamlanmadı” bildirimleri sohbet geçmişinde artık kullanıcı mesajı olarak görünmüyor.",
+      "Kullanıcı promptuna gömülen görev bildirimi blokları mesaj metninden temizleniyor.",
+      "Oturum başlığı çıkarılırken sistem bildirimleri yok sayılıyor; başlık artık gerçek ilk kullanıcı mesajından geliyor.",
+    ],
+  },
+  {
     version: "1.0.8",
     title: "Sohbette boş balon düzeltmesi",
     date: "Kasım 2026",

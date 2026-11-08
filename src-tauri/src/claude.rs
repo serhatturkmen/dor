@@ -164,6 +164,44 @@ fn command_output(text: &str) -> String {
         .to_string()
 }
 
+/// Claude Code'un transkripte `type: "user"` olarak yazdığı sistem
+/// bildirimlerini (görev bildirimi gibi) tanır. Bu kayıtlar kullanıcı
+/// mesajı değildir; `isMeta` yerine `promptSource`/`origin` ile işaretlenir.
+fn is_system_injected(value: &Value) -> bool {
+    if value.get("type").and_then(|v| v.as_str()) != Some("user") {
+        return false;
+    }
+    if value.get("promptSource").and_then(|v| v.as_str()) == Some("system") {
+        return true;
+    }
+    value
+        .get("origin")
+        .and_then(|o| o.get("kind"))
+        .and_then(|k| k.as_str())
+        == Some("task-notification")
+}
+
+/// Metne gömülü `<task-notification>…</task-notification>` bloklarını kaldırır.
+/// SDK, bekleyen görev bildirimini bazen doğrudan kullanıcı promptunun içine
+/// eklediği için metin temizliği gerekir.
+fn strip_task_notifications(text: &str) -> String {
+    const OPEN: &str = "<task-notification>";
+    const CLOSE: &str = "</task-notification>";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(OPEN) {
+        out.push_str(&rest[..start]);
+        let Some(offset) = rest[start..].find(CLOSE) else {
+            // Kapanış etiketi yoksa bozmamak için kalanı olduğu gibi bırak.
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        rest = &rest[start + offset + CLOSE.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Akıştaki `assistant` olayından gösterilecek metni çıkarır.
 /// Eğik çizgi komutlarında metin `local_command_source` içinde gelir; onu da
 /// kullanır. Sarmalayıcı etiketler temizlenir.
@@ -256,6 +294,11 @@ pub fn parse_transcript(path: &Path, limit: Option<usize>) -> Vec<Message> {
         if value.get("isMeta").and_then(|v| v.as_bool()).unwrap_or(false) {
             continue;
         }
+        // Görev bildirimleri kullanıcı mesajı olarak yazılır ama kullanıcıya
+        // ait değildir; sohbette balon olarak gösterilmemeli.
+        if is_system_injected(&value) {
+            continue;
+        }
         let ts = value
             .get("timestamp")
             .and_then(|v| v.as_str())
@@ -280,6 +323,8 @@ pub fn parse_transcript(path: &Path, limit: Option<usize>) -> Vec<Message> {
                 let raw = content_text(value.get("message").and_then(|m| m.get("content")));
                 // Eğik çizgi komutları transkriptte XML olarak saklanır; sadeleştir.
                 let text = command_text(&raw).unwrap_or_else(|| raw.clone());
+                // Bildirim, kullanıcının kendi promptuna gömülmüş olabilir.
+                let text = strip_task_notifications(&text);
                 let text = text.trim();
                 if !text.is_empty() {
                     out.push(Message {
@@ -426,7 +471,11 @@ pub fn discover(settings: &Settings) -> Vec<DiscoveredSession> {
                             if value.get("isMeta").and_then(|v| v.as_bool()).unwrap_or(false) {
                                 continue;
                             }
-                            let text = content_text(value.get("message").and_then(|m| m.get("content")));
+                            if is_system_injected(&value) {
+                                continue;
+                            }
+                            let raw = content_text(value.get("message").and_then(|m| m.get("content")));
+                            let text = strip_task_notifications(&raw);
                             let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
                             if !compact.is_empty() {
                                 title = compact.chars().take(70).collect();
@@ -1435,6 +1484,29 @@ mod tests {
         assert_eq!(messages[0].text, "/model");
         assert_eq!(messages[1].role, "assistant");
         assert_eq!(messages[1].text, "Current model: `glm-5.3`");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn history_ignores_task_notifications() {
+        let dir = std::env::temp_dir().join(format!("dor-note-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s1.jsonl");
+        let lines = [
+            // Ayrı yazılmış görev bildirimi: kullanıcı mesajı sayılmamalı.
+            r#"{"type":"user","promptSource":"system","origin":{"kind":"task-notification"},"timestamp":"2026-11-08T22:48:47.408Z","message":{"role":"user","content":"<task-notification>görev bitti</task-notification>"}}"#,
+            // Kullanıcının promptuna gömülmüş bildirim: metinden temizlenmeli.
+            r#"{"type":"user","promptSource":"sdk","timestamp":"2026-11-08T22:55:25.124Z","message":{"role":"user","content":[{"type":"text","text":"bir sorun var\n\n<task-notification>\n<task-id>abc</task-id>\n</task-notification>"}]}}"#,
+            r#"{"type":"user","promptSource":"sdk","timestamp":"2026-11-08T22:56:00.000Z","message":{"role":"user","content":"normal mesaj"}}"#,
+        ];
+        fs::write(&path, lines.join("\n")).unwrap();
+
+        let messages = parse_transcript(&path, None);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].role, "user");
+        assert_eq!(messages[0].text, "bir sorun var");
+        assert_eq!(messages[1].text, "normal mesaj");
 
         let _ = fs::remove_dir_all(&dir);
     }
