@@ -601,7 +601,34 @@ fn release_repo(settings: &Settings) -> Result<String, String> {
 fn parse_release(text: &str) -> Result<ReleaseInfo, String> {
     let value: serde_json::Value =
         serde_json::from_str(text).map_err(|err| format!("Release yanıtı okunamadı: {err}"))?;
+    parse_release_value(&value)
+}
 
+/// Yayın listesindeki taslak ve ön sürümleri atlayıp en yüksek sürümü seçer.
+///
+/// `/releases/latest` yerine liste kullanılır: yayın sırası ile sürüm sırası
+/// farklı olursa (geriden gelen bir yayın) uygulama yanlış sürümü görmez.
+fn parse_releases(text: &str) -> Result<Vec<ReleaseInfo>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|err| format!("Release listesi okunamadı: {err}"))?;
+    let list = value
+        .as_array()
+        .ok_or_else(|| "Release listesi beklenen biçimde değil".to_string())?;
+
+    Ok(list
+        .iter()
+        .filter(|item| {
+            !item.get("draft").and_then(|flag| flag.as_bool()).unwrap_or(false)
+                && !item
+                    .get("prerelease")
+                    .and_then(|flag| flag.as_bool())
+                    .unwrap_or(false)
+        })
+        .filter_map(|item| parse_release_value(item).ok())
+        .collect())
+}
+
+fn parse_release_value(value: &serde_json::Value) -> Result<ReleaseInfo, String> {
     let tag = value
         .get("tag_name")
         .and_then(|item| item.as_str())
@@ -672,9 +699,20 @@ fn parse_release(text: &str) -> Result<ReleaseInfo, String> {
 
 fn release_latest(settings: &Settings) -> Result<ReleaseInfo, String> {
     let repo = release_repo(settings)?;
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=30");
     let text = curl_text(&url, &settings.update_git_token, "application/vnd.github+json")?;
-    parse_release(&text)
+    let list = parse_releases(&text)?;
+    list.into_iter()
+        .max_by(|a, b| {
+            if is_newer(&a.version, &b.version) {
+                std::cmp::Ordering::Greater
+            } else if is_newer(&b.version, &a.version) {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .ok_or_else(|| "Depoda yayınlanmış bir sürüm bulunamadı".to_string())
 }
 
 /// Metnin başından en fazla `max` karakter döndürür.

@@ -16,7 +16,7 @@ Claude Code oturumlarını taşınabilir/boyutlandırılabilir kartlar hâlinde 
 - **Üst şerit** — uygulama simgesi, saat/tarih, kalan kullanım oranı, toplam çıktı sayısı ve ayarlar.
 - **İçe aktarma** — `~/.claude/projects` altındaki mevcut oturumlar taranıp panoya eklenebilir.
 - **Silme** — kart menüsünden ya da sohbet penceresindeki çöp kutusundan: *Sadece panodan kaldır* (geçmiş korunur) veya *Geçmişiyle birlikte sil* (transkript dosyası da silinir, onay ister). Kartın sağ üstündeki çöp kutusu da onay penceresini açar.
-- **Güncelleme (GitHub Releases)** — sağ üstteki ↻ butonu son yayını (`releases/latest`) kontrol eder; yeni sürüm varsa `.deb` paketi indirilip `pkexec` ile kurulur. Yerel git klonu, Rust veya npm gerekmez. Gizli depolar için repo okuma yetkili bir GitHub token'ı kullanılır. İsteğe bağlı olarak eski “git çek + derle” yöntemi de seçilebilir.
+- **Güncelleme (GitHub Releases)** — sağ üstteki ↻ butonu yayınları kontrol edip en yüksek sürümü seçer; yeni sürüm varsa `.deb` paketi indirilip `pkexec` ile kurulur. Yerel git klonu, Rust veya npm gerekmez. Gizli depolar için repo okuma yetkili bir GitHub token'ı kullanılır. İsteğe bağlı olarak eski “git çek + derle” yöntemi de seçilebilir.
 - **Türkçe arayüz**, koyu/açık tema.
 
 ## Kurulum
@@ -26,13 +26,13 @@ Claude Code oturumlarını taşınabilir/boyutlandırılabilir kartlar hâlinde 
 En kolay yol, [Releases](https://github.com/DotTechProject/dor/releases/latest) sayfasındaki `.deb` paketini indirip kurmaktır:
 
 ```bash
-sudo apt install "./Dot Orkestraci Robot_1.0.7_amd64.deb"
+sudo apt install "./Dot Orkestraci Robot_1.0.8_amd64.deb"
 ```
 
 Depoyu kendin derlediysen oluşan paketle de kurabilirsin:
 
 ```bash
-sudo apt install "./src-tauri/target/release/bundle/deb/Dot Orkestraci Robot_1.0.7_amd64.deb"
+sudo apt install "./src-tauri/target/release/bundle/deb/Dot Orkestraci Robot_1.0.8_amd64.deb"
 ```
 
 `apt` yerine `dpkg` kullanacaksan eksik bağımlılıkları da tamamla:
@@ -243,7 +243,7 @@ Varsayılan kaynak **GitHub Releases**'tır. Her sürüm için yayınlanan `.deb
 
 | Buton durumu | Görünüm | Tıklanınca |
 |---|---|---|
-| Boşta | ↻ ok | `releases/latest` sorgulanır. |
+| Boşta | ↻ ok | Yayın listesi sorgulanır ve en yüksek sürüm seçilir. |
 | Kontrol ediliyor | Yeşil dönen ok | — (kontrol bitene kadar kilitli) |
 | Güncelleme var | Yeşil indirme oku | `.deb` indirilir ve kurulur. |
 | Güncelleniyor | Yeşil, nabız atan indirme oku | — (kurulum bitene kadar kilitli) |
@@ -262,7 +262,7 @@ Kontrol sonucu güncelleme yoksa buton ilk hâline (↻) döner. Sonuçlar ve ha
 
 ### Release akışı
 
-1. **Kontrol** — `https://api.github.com/repos/<owner/repo>/releases/latest` sorgulanır ve `tag_name` çalışan sürümle karşılaştırılır.
+1. **Kontrol** — `https://api.github.com/repos/<owner/repo>/releases` listesi alınır; taslak ve ön sürümler atlanır, en yüksek `tag_name` çalışan sürümle karşılaştırılır.
 2. **İndirme** — yayındaki `amd64` `.deb` paketi geçici dosyaya indirilir; dosyanın gerçek bir `.deb` olduğu doğrulanır.
 3. **Kurulum** — `pkexec apt-get install --reinstall` ile kurulur; ardından uygulama kendini yeniden başlatır.
 
