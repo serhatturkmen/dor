@@ -11,8 +11,8 @@ Claude Code oturumlarını taşınabilir/boyutlandırılabilir kartlar hâlinde 
 - **Hızlı başlatma** — ana sayfanın altındaki kutuya yazıp Enter'a basınca yeni bir oturum kartı açılır ve mesaj ona gönderilir. Klasör düğmesinin yanındaki **çalışma modu** seçicisiyle *Sohbet* (varsayılan), *Şirket portalı* veya *Terminal* başlatılır.
 - **Şirket portalı** — bir uygulama fikri ver, 5 ekip (CEO, Ürün Sahibi, Yazılım, İnceleme, Test) otomatik olarak sırayla çalışsın. Her projenin kendi portal sayfası ve kendi ajanları vardır; birden fazla portal aynı anda açık olabilir. Portal kartları sabittir; taşınamaz, boyutlandırılamaz, silinemez. Süreç deploya hazır raporla biter, kullanıcıya soru sorulmaz.
 - **Terminal kartı** — mod seçicisinden *Terminal* seçilince komut çalıştıran bir kart açılır; karta çift tıklayınca terminal penceresinde komutlar çalışır ve çıktı kartta saklanır.
-- **Sohbet penceresi** — karta çift tıklayınca geçmiş mesajlar (araç çağrıları dâhil) yüklenir, yeni mesaj yazıp gönderebilirsin. Mesaj kutusunun yanındaki seçiciden oturumun modelini değiştirebilirsin (varsayılan, sağlayıcı modelleri, Claude takma adları veya özel model adı).
-- **Gerçek `claude` süreci** — mesajlar `claude -p … --output-format stream-json` ile çalışır, yanıt canlı olarak akar.
+- **Sohbet penceresi** — karta çift tıklayınca geçmiş mesajlar yüklenir, yeni mesaj yazıp gönderebilirsin. Mesaj kutusunun yanındaki seçiciden oturumun modelini değiştirebilirsin (varsayılan, sağlayıcı modelleri, Claude takma adları veya özel model adı).
+- **Gerçek `claude` süreci** — mesajlar `claude -p … --output-format stream-json` ile çalışır. Arayüzde yalnızca tamamlanmış sonuç, hatalar ve izin soruları gösterilir; araç çağrıları/terminal komutları ve token token akış ekrana basılmaz.
 - **Üst şerit** — uygulama simgesi, saat/tarih, kalan kullanım oranı, toplam çıktı sayısı ve ayarlar.
 - **İçe aktarma** — `~/.claude/projects` altındaki mevcut oturumlar taranıp panoya eklenebilir.
 - **Silme** — kart menüsünden ya da sohbet penceresindeki çöp kutusundan: *Sadece panodan kaldır* (geçmiş korunur) veya *Geçmişiyle birlikte sil* (transkript dosyası da silinir, onay ister). Kartın sağ üstündeki çöp kutusu da onay penceresini açar.
@@ -147,7 +147,7 @@ Yeni oturumda:
 
 ```bash
 claude -p --input-format stream-json --output-format stream-json --verbose \
-  --include-partial-messages --permission-prompts host \
+  --permission-prompts host \
   --session-id <uuid> --model <model> --permission-mode <mod>
 ```
 
@@ -169,7 +169,8 @@ olayına çevirir ve ekranda bir onay penceresi açar:
 
 | Seçenek | CLI'ye giden yanıt |
 |---|---|
-| **Evet** | `{"behavior":"allow","updatedInput":…}` |
+| **Evet** | `{"behavior":"allow","updatedInput":…}` (yalnızca bu çağrı) |
+| **Her zaman izin ver** | `{"behavior":"allow","updatedInput":…,"updatedPermissions":…}` (CLI'nin önerdiği kalıcı izinler) |
 | **Hayır** | `{"behavior":"deny","message":…}` (gerekçe isteğe bağlı) |
 
 Onay penceresi, sohbet penceresi kapalı olsa bile ekranda görünür; karar verilene
@@ -185,12 +186,14 @@ kadar süreç bekler. `Durdur` seçilirse süreç stdin'iyle birlikte kapatılı
 |---|---|
 | `started` | süreç başladı |
 | `init` | model / izin modu bilgisi |
-| `delta` | akan metin |
-| `tool` | araç çağrısı (Read, Bash, …) |
 | `permission_request` | arayüzde onay bekleyen araç izni (`requestId`, `tool`, `input`, `suggestions`) |
-| `assistant` | tamamlanmış asistan mesajı |
+| `assistant` | tamamlanmış asistan mesajı (ekranda gösterilen sonuç) |
 | `result` | tur bitti (token kullanımı, maliyet) |
 | `stderr` / `error` / `exit` | hata ve kapanış |
+
+Kısmi (token token) `delta` ve araç (`tool`) olayları arayüze gönderilmez; bu
+sayede yanıt üretilirken biriken metnin tamamı her parçada IPC'den geçmez ve
+sohbet penceresi sürekli yeniden çizilmez.
 
 ### Farklı AI sağlayıcısı (proxy / uyumlu API)
 

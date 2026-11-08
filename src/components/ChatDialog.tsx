@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, onRunnerEvent, shorten } from "../api";
-import type { Message, RunnerEvent, Session, Settings, ToolRef } from "../types";
+import type { Message, RunnerEvent, Session, Settings } from "../types";
 import { IconClose, IconRefresh, IconSend, IconStop, IconTerminal, IconTrash } from "./Icons";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
@@ -11,8 +11,6 @@ import { applySlash, matchSlash, type SlashMatch } from "../slash";
 interface ChatItem {
   role: "user" | "assistant" | "system" | "error";
   text: string;
-  tools: ToolRef[];
-  streaming?: boolean;
 }
 
 interface ChatDialogProps {
@@ -37,11 +35,10 @@ const ROLE_LABEL: Record<string, string> = {
   error: "HATA",
 };
 
-function RichText({ text, streaming }: { text: string; streaming?: boolean }) {
+function RichText({ text }: { text: string }) {
   return (
     <div className="bubble-content">
       <Markdown text={text} />
-      {streaming ? <span className="caret">▍</span> : null}
     </div>
   );
 }
@@ -52,44 +49,15 @@ function toItems(messages: Message[]): ChatItem[] {
     .map((message) => ({
       role: message.role,
       text: message.text,
-      tools: message.tools || [],
     }));
 }
 
-function withStreaming(prev: ChatItem[], text: string): ChatItem[] {
-  const next = [...prev];
-  const last = next[next.length - 1];
-  if (last && last.role === "assistant" && last.streaming) {
-    next[next.length - 1] = { ...last, text };
-  } else {
-    next.push({ role: "assistant", text, tools: [], streaming: true });
-  }
-  return next;
-}
-
-function finalizeAssistant(prev: ChatItem[], text: string, tools?: ToolRef[]): ChatItem[] {
-  const next = [...prev];
-  const last = next[next.length - 1];
-  if (last && last.role === "assistant" && last.streaming) {
-    next[next.length - 1] = {
-      ...last,
-      text: text || last.text,
-      tools: tools && tools.length ? tools : last.tools,
-      streaming: false,
-    };
-    return next;
-  }
+function finalizeAssistant(prev: ChatItem[], text: string): ChatItem[] {
+  if (!text.trim()) return prev;
   // `assistant` ve `result` olayları aynı metni taşıyabilir; tekrar balon açma.
-  if (last && last.role === "assistant" && !last.streaming && text && last.text.trim() === text.trim()) {
-    if (tools && tools.length) {
-      next[next.length - 1] = { ...last, tools: tools.length ? tools : last.tools };
-    }
-    return next;
-  }
-  if (text || (tools && tools.length)) {
-    next.push({ role: "assistant", text, tools: tools || [] });
-  }
-  return next;
+  const last = prev[prev.length - 1];
+  if (last && last.role === "assistant" && last.text.trim() === text.trim()) return prev;
+  return [...prev, { role: "assistant", text }];
 }
 
 export function ChatDialog({
@@ -181,26 +149,8 @@ export function ChatDialog({
         case "init":
           if (event.model) setEffectiveModel(event.model);
           break;
-        case "delta":
-          setItems((prev) => withStreaming(prev, event.text || ""));
-          scrollToBottom();
-          break;
-        case "tool":
-          setItems((prev) => {
-            const next = [...prev];
-            const last = next[next.length - 1];
-            const tool = { name: event.name || "araç", detail: event.detail || "" };
-            if (last && last.role === "assistant" && last.streaming) {
-              next[next.length - 1] = { ...last, tools: [...last.tools, tool] };
-            } else {
-              next.push({ role: "assistant", text: "", tools: [tool], streaming: true });
-            }
-            return next;
-          });
-          scrollToBottom();
-          break;
         case "assistant":
-          setItems((prev) => finalizeAssistant(prev, event.text || "", event.tools));
+          setItems((prev) => finalizeAssistant(prev, event.text || ""));
           scrollToBottom();
           break;
         case "retrying":
@@ -216,18 +166,18 @@ export function ChatDialog({
               const text = event.text || "Claude hata döndürdü.";
               // Aynı metin hem asistan hem hata olarak gelirse tekrar balon açma.
               if (last && last.role === "assistant" && last.text.trim() === text.trim()) {
-                return [...prev.slice(0, -1), { ...last, role: "error" }];
+                return [...prev.slice(0, -1), { role: "error", text }];
               }
-              return [...prev, { role: "error", text, tools: [] }];
+              return [...prev, { role: "error", text }];
             });
           } else {
-            setItems((prev) => finalizeAssistant(prev, event.text || "", undefined));
+            setItems((prev) => finalizeAssistant(prev, event.text || ""));
           }
           scrollToBottom();
           break;
         case "error":
           setIsRunning(false);
-          setItems((prev) => [...prev, { role: "error", text: event.text || "Bilinmeyen hata", tools: [] }]);
+          setItems((prev) => [...prev, { role: "error", text: event.text || "Bilinmeyen hata" }]);
           scrollToBottom(true);
           break;
         case "stderr":
@@ -252,7 +202,7 @@ export function ChatDialog({
       if (!value || isRunning) return;
       setDraft("");
       if (textareaRef.current) textareaRef.current.style.height = "auto";
-      setItems((prev) => [...prev, { role: "user", text: value, tools: [] }]);
+      setItems((prev) => [...prev, { role: "user", text: value }]);
       setIsRunning(true);
       scrollToBottom(true);
       onSend(value);
@@ -398,17 +348,7 @@ export function ChatDialog({
               <div className={`bubble-row ${item.role}`} key={index}>
                 <div className={`bubble ${item.role}`}>
                   <div className="bubble-role">{ROLE_LABEL[item.role] || item.role.toUpperCase()}</div>
-                  <RichText text={item.text} streaming={item.streaming} />
-                  {item.tools.length ? (
-                    <div className="tool-chips">
-                      {item.tools.map((tool, toolIndex) => (
-                        <span className="tool-chip" key={toolIndex} title={tool.detail}>
-                          {tool.name}
-                          {tool.detail ? ` · ${shorten(tool.detail, 38)}` : ""}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
+                  <RichText text={item.text} />
                 </div>
               </div>
             ))

@@ -48,6 +48,11 @@ export function PermissionDialog({ request, session, queued, onDecide }: Permiss
           <button className="ghost-btn lg" onClick={() => onDecide("deny", reason.trim() || undefined)}>
             Hayır
           </button>
+          {request.suggestions.length > 0 ? (
+            <button className="secondary-btn lg" onClick={() => onDecide("always")}>
+              Her zaman izin ver
+            </button>
+          ) : null}
           <button className="primary-btn" onClick={() => onDecide("allow")}>
             Evet
           </button>
@@ -92,7 +97,11 @@ export function PermissionDialog({ request, session, queued, onDecide }: Permiss
         </label>
 
         <div className="permission-hint">
-          “Evet” yalnızca bu çağrı için geçerlidir. Pencereyi kapatmak reddetmek anlamına gelir.
+          “Evet” yalnızca bu çağrı için geçerlidir.
+          {request.suggestions.length > 0
+            ? " “Her zaman izin ver” benzer çağrıları bir daha sormaz."
+            : ""}{" "}
+          Pencereyi kapatmak reddetmek anlamına gelir.
           {queued > 0 ? ` · ${queued} onay daha bekliyor` : ""}
         </div>
       </div>

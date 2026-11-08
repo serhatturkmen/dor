@@ -559,7 +559,9 @@ pub fn spawn(
         .arg("--output-format")
         .arg("stream-json")
         .arg("--verbose")
-        .arg("--include-partial-messages")
+        // Kısmi (token token) yanıtlar istenmez: arayüz yalnızca tamamlanmış
+        // sonucu, hataları ve izin sorularını gösterir. Bu, her parçada biriken
+        // metnin tümünün IPC'den geçmesini de önler.
         .arg("--permission-prompts")
         .arg("host");
 
@@ -681,7 +683,6 @@ pub fn spawn(
         let retry_prompt = prompt.clone();
         thread::spawn(move || {
             let reader = BufReader::new(stdout);
-            let mut buffer = String::new();
             let mut totals = UsageTotals::default();
             let mut cost = 0.0f64;
             // Tur içinde asistan/araç çıktısı üretildiyse aynı mesajı yeniden
@@ -704,7 +705,7 @@ pub fn spawn(
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                if kind == "assistant" || kind == "stream_event" {
+                if kind == "assistant" {
                     had_output = true;
                 }
 
@@ -737,8 +738,7 @@ pub fn spawn(
                                     ),
                                 }),
                             );
-                            // Önceki denemeden kalan kısmi metni at, aynı mesajı tekrar gönder.
-                            buffer.clear();
+                            // Aynı mesajı yeniden gönder.
                             had_output = false;
                             thread::sleep(wait);
                             let payload = json!({
@@ -764,7 +764,7 @@ pub fn spawn(
                     }
                 }
 
-                handle_stream_value(&app, &sid, &runner, &value, &mut buffer, &mut totals, &mut cost);
+                handle_stream_value(&app, &sid, &runner, &value, &mut totals, &mut cost);
                 if kind == "result" {
                     // Tur tamamlandı; stdin kapanınca CLI temiz biçimde çıkar.
                     close_stdin(&runner);
@@ -811,7 +811,6 @@ fn handle_stream_value(
     sid: &str,
     runner: &Arc<Mutex<Runner>>,
     value: &Value,
-    buffer: &mut String,
     totals: &mut UsageTotals,
     cost: &mut f64,
 ) {
@@ -827,7 +826,6 @@ fn handle_stream_value(
                     .unwrap_or_default();
                 let text = command_output(raw);
                 if !text.is_empty() {
-                    *buffer = text.clone();
                     emit(
                         app,
                         json!({"sessionId": sid, "kind": "assistant", "text": text}),
@@ -867,74 +865,25 @@ fn handle_stream_value(
                 );
             }
         }
-        "stream_event" => {
-            let event = value.get("event").cloned().unwrap_or(Value::Null);
-            if event.get("type").and_then(|v| v.as_str()) == Some("content_block_delta") {
-                let delta = event.get("delta").cloned().unwrap_or(Value::Null);
-                if delta.get("type").and_then(|v| v.as_str()) == Some("text_delta") {
-                    if let Some(text) = delta.get("text").and_then(|v| v.as_str()) {
-                        buffer.push_str(text);
-                        emit(app, json!({"sessionId": sid, "kind": "delta", "text": buffer}));
-                    }
-                }
-            }
-        }
         "assistant" => {
-            let msg = value.get("message").cloned().unwrap_or(Value::Null);
-            let mut texts: Vec<String> = Vec::new();
-            let mut tools: Vec<Value> = Vec::new();
-            if let Some(blocks) = msg.get("content").and_then(|v| v.as_array()) {
-                for block in blocks {
-                    match block.get("type").and_then(|v| v.as_str()) {
-                        Some("text") => {
-                            if let Some(text) = block.get("text").and_then(|v| v.as_str()) {
-                                if !text.trim().is_empty() {
-                                    texts.push(text.to_string());
-                                }
-                            }
-                        }
-                        Some("tool_use") => {
-                            let name = block
-                                .get("name")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("araç")
-                                .to_string();
-                            let detail = tool_detail(block.get("input"));
-                            tools.push(json!({"name": name, "detail": detail}));
-                            emit(
-                                app,
-                                json!({"sessionId": sid, "kind": "tool", "name": name, "detail": detail}),
-                            );
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            let text = {
-                let resolved = assistant_text(value);
-                if resolved.trim().is_empty() {
-                    command_output(&texts.join("\n\n"))
-                } else {
-                    resolved
-                }
-            };
-            if !text.trim().is_empty() && text.trim() != buffer.trim() {
-                *buffer = text.clone();
-                emit(app, json!({"sessionId": sid, "kind": "delta", "text": buffer}));
-            }
-            if !text.trim().is_empty() || !tools.is_empty() {
+            // Yalnızca tamamlanmış asistan metni gösterilir; araç çağrıları
+            // (terminal komutları dâhil) ekrana basılmaz.
+            let text = assistant_text(value);
+            if !text.trim().is_empty() {
                 emit(
                     app,
                     json!({
                         "sessionId": sid,
                         "kind": "assistant",
                         "text": text,
-                        "tools": tools,
-                        "model": msg.get("model").cloned().unwrap_or(Value::Null),
+                        "model": value
+                            .get("message")
+                            .and_then(|m| m.get("model"))
+                            .cloned()
+                            .unwrap_or(Value::Null),
                     }),
                 );
             }
-            buffer.clear();
         }
         "result" => {
             if let Some(usage) = value.get("usage") {
@@ -1193,7 +1142,10 @@ pub fn run_terminal(
         .arg("bash")
         .arg("-lc")
         .arg(command)
-        .current_dir(&dir);
+        .current_dir(&dir)
+        // Çıktı yakalanacak; aksi hâlde `wait_with_output` boş döner.
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     apply_env(&mut cmd, env_extra);
     // Kendi süreç grubunda çalışsın; kart silinince grubun tamamı öldürülür.
     cmd.process_group(0);
@@ -1203,7 +1155,12 @@ pub fn run_terminal(
         Err(_) => {
             // `timeout` yoksa doğrudan bash ile dene.
             let mut fallback = Command::new("bash");
-            fallback.arg("-lc").arg(command).current_dir(&dir);
+            fallback
+                .arg("-lc")
+                .arg(command)
+                .current_dir(&dir)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
             apply_env(&mut fallback, env_extra);
             fallback.process_group(0);
             match fallback.spawn() {

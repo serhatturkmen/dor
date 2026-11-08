@@ -195,8 +195,6 @@ export default function App() {
   const saveTimer = useRef<number | null>(null);
   /** Son başarılı kayıt zamanı: yoğun akışta kayıt sürekli ertelenmesin. */
   const lastSaveAt = useRef(0);
-  const previewBuffer = useRef<Record<string, { text: string; role: string }>>({});
-  const previewTimer = useRef<number | null>(null);
   const toastTimer = useRef<number | null>(null);
   const stateRef = useRef<Persisted | null>(null);
   const firstSave = useRef(true);
@@ -320,31 +318,6 @@ export default function App() {
     [],
   );
 
-  const queuePreview = useCallback((id: string, text: string, role: string) => {
-    previewBuffer.current[id] = { text, role };
-    if (previewTimer.current != null) return;
-    previewTimer.current = window.setTimeout(() => {
-      previewTimer.current = null;
-      const buffer = previewBuffer.current;
-      previewBuffer.current = {};
-      setState((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          sessions: prev.sessions.map((session) =>
-            buffer[session.id]
-              ? {
-                  ...session,
-                  lastPreview: buffer[session.id].text,
-                  lastRole: buffer[session.id].role,
-                }
-              : session,
-          ),
-        };
-      });
-    }, 250);
-  }, []);
-
   /** Başarısız bir çalışmayı kullanıcıya bildirir; art arda gelen aynı hatayı tekrarlamaz. */
   const lastFailure = useRef<{ id: string; at: number } | null>(null);
   const notifyFailure = useCallback(
@@ -372,9 +345,6 @@ export default function App() {
             started: true,
             lastActivity: now(),
           }));
-          break;
-        case "delta":
-          queuePreview(id, event.text || "", "assistant");
           break;
         case "assistant":
           companyBuffers.current[id] = event.text || "";
@@ -489,7 +459,7 @@ export default function App() {
           break;
       }
     },
-    [notifyFailure, queuePreview, updateSession],
+    [notifyFailure, updateSession],
   );
 
   // ---- ilk yükleme ---------------------------------------------------
