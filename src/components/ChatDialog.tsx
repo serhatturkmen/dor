@@ -45,7 +45,12 @@ function RichText({ text }: { text: string }) {
 
 function toItems(messages: Message[]): ChatItem[] {
   return messages
-    .filter((message) => message.role === "user" || message.role === "assistant" || message.role === "system")
+    .filter(
+      (message) =>
+        (message.role === "user" || message.role === "assistant" || message.role === "system") &&
+        // Yalnızca araç çağrısı içeren eski kayıtlar boş balon üretmesin.
+        message.text.trim() !== "",
+    )
     .map((message) => ({
       role: message.role,
       text: message.text,

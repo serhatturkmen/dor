@@ -21,6 +21,14 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.8",
+    title: "Sohbette boş balon düzeltmesi",
+    date: "Kasım 2026",
+    highlights: [
+      "Yalnızca araç çağrısı içeren geçmiş kayıtlar sohbet penceresinde artık boş CLAUDE balonu olarak görünmüyor.",
+    ],
+  },
+  {
     version: "1.0.7",
     title: "GitHub Releases ile güncelleme",
     date: "Kasım 2026",

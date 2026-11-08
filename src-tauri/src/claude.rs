@@ -337,7 +337,9 @@ pub fn parse_transcript(path: &Path, limit: Option<usize>) -> Vec<Message> {
                     }
                 }
                 let text = texts.join("\n\n");
-                if !text.is_empty() || !tools.is_empty() {
+                // Yalnızca araç çağrısı içeren asistan kayıtları geçmişte
+                // boş balon olarak görünür; metni olmayanları atla.
+                if !text.is_empty() {
                     out.push(Message {
                         role: "assistant".into(),
                         text,
