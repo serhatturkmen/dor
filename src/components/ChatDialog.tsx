@@ -199,7 +199,7 @@ export function ChatDialog({
   const sendText = useCallback(
     (text: string) => {
       const value = text.trim();
-      if (!value || isRunning) return;
+      if (!value) return;
       setDraft("");
       if (textareaRef.current) textareaRef.current.style.height = "auto";
       setItems((prev) => [...prev, { role: "user", text: value }]);
@@ -207,7 +207,7 @@ export function ChatDialog({
       scrollToBottom(true);
       onSend(value);
     },
-    [isRunning, onSend, scrollToBottom],
+    [onSend, scrollToBottom],
   );
 
   useEffect(() => {
@@ -390,7 +390,7 @@ export function ChatDialog({
             />
             <button
               className="send-btn"
-              disabled={isRunning || !draft.trim()}
+              disabled={!draft.trim()}
               onClick={() => sendText(draft)}
               title="Gönder (Enter)"
             >
@@ -398,7 +398,10 @@ export function ChatDialog({
             </button>
           </div>
           <div className="composer-hint">
-            {statusNote || (isRunning ? "Claude çalışıyor… durdurmak için Durdur'a bas." : "Hazır · Enter ile gönder")}
+            {statusNote ||
+              (isRunning
+                ? "Claude çalışıyor… yazdığın mesaj sıraya alınır · kesmek için Durdur"
+                : "Hazır · Enter ile gönder")}
           </div>
         </footer>
       </div>

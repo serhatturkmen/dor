@@ -21,6 +21,18 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.6",
+    title: "Claude çalışırken mesaj yazma",
+    date: "Kasım 2026",
+    highlights: [
+      "Claude yanıt üretirken de mesaj yazıp gönderebilirsin; mesaj sıraya alınır ve mevcut tur bitince otomatik iletilir.",
+      "Mesajlar artık sırada beklediği için gönderme düğmesi çalışma sırasında kilitlenmiyor.",
+    ],
+    notes: [
+      "Sıradaki mesajı iptal etmek için Durdur'a bas; durdurma bekleyen mesajları da temizler.",
+    ],
+  },
+  {
     version: "1.0.5",
     title: "Terminalde boş mesaj düzeltmesi",
     date: "Kasım 2026",

@@ -151,6 +151,11 @@ export default function App() {
   const [usage, setUsage] = useState<UsageSnapshot | null>(null);
   const [usageNonce, setUsageNonce] = useState(0);
   const [running, setRunning] = useState<Set<string>>(new Set());
+  /** Claude çalışırken yazılan mesajlar; süreç bitince sırayla gönderilir. */
+  const queuedMessages = useRef<Map<string, string[]>>(new Map());
+  /** Süreci başlatılmış oturumlar; state güncellenmeden önce de çift
+   *  gönderimi engellemek için tutulur. */
+  const activeSessions = useRef<Set<string>>(new Set());
   const [chatId, setChatId] = useState<string | null>(null);
   const [terminalId, setTerminalId] = useState<string | null>(null);
   const [companyPreparing, setCompanyPreparing] = useState(false);
@@ -443,6 +448,7 @@ export default function App() {
           companyFailRef.current(id, event.text);
           break;
         case "exit":
+          activeSessions.current.delete(id);
           setApprovals((prev) => prev.filter((item) => item.sessionId !== id));
           setRunning((prev) => {
             const next = new Set(prev);
@@ -1046,6 +1052,21 @@ export default function App() {
     async (session: Session, text: string) => {
       const current = stateRef.current;
       if (!current) return;
+      // Claude çalışırken yeni süreç başlatılmaz; mesaj sıraya alınır ve
+      // mevcut tur bitince otomatik gönderilir.
+      if (running.has(session.id) || activeSessions.current.has(session.id)) {
+        const queue = queuedMessages.current.get(session.id) ?? [];
+        queue.push(text);
+        queuedMessages.current.set(session.id, queue);
+        updateSession(session.id, (item) => ({
+          ...item,
+          lastPreview: text,
+          lastRole: "user",
+          lastActivity: now(),
+        }));
+        return;
+      }
+      activeSessions.current.add(session.id);
       setRunning((prev) => new Set(prev).add(session.id));
       updateSession(session.id, (item) => ({
         ...item,
@@ -1058,6 +1079,7 @@ export default function App() {
       try {
         await api.sendMessage(session, text, current.settings);
       } catch (err) {
+        activeSessions.current.delete(session.id);
         setRunning((prev) => {
           const next = new Set(prev);
           next.delete(session.id);
@@ -1072,8 +1094,23 @@ export default function App() {
         showToast(`Gönderilemedi: ${String(err)}`, "error");
       }
     },
-    [showToast, updateSession],
+    [running, showToast, updateSession],
   );
+
+  // Bir oturumun süreci bitince sırada bekleyen mesajı gönder.
+  useEffect(() => {
+    for (const [id, queue] of queuedMessages.current) {
+      if (running.has(id) || queue.length === 0) continue;
+      const session = stateRef.current?.sessions.find((item) => item.id === id);
+      if (!session) {
+        queuedMessages.current.delete(id);
+        continue;
+      }
+      const text = queue.shift();
+      if (queue.length === 0) queuedMessages.current.delete(id);
+      if (text) void sendMessage(session, text);
+    }
+  }, [running, sendMessage]);
 
   /** Bir şirket aşamasını ilgili ajan kartında başlatır. */
   const runCompanyStage = useCallback(
@@ -1626,6 +1663,9 @@ export default function App() {
   );
 
   const stopSession = async (id: string) => {
+    // Durdurulan oturumun sırası da temizlenir; aksi hâlde süreç kapanınca
+    // bekleyen mesajlar kendiliğinden gönderilirdi.
+    queuedMessages.current.delete(id);
     try {
       await api.stopSession(id);
     } catch (err) {
@@ -1640,6 +1680,7 @@ export default function App() {
       showToast("Şirket portalı oturumları silinemez", "error");
       return;
     }
+    queuedMessages.current.delete(session.id);
     if (running.has(session.id)) {
       api.stopSession(session.id).catch(() => undefined);
     }
