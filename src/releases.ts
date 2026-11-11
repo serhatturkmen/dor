@@ -21,6 +21,19 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.10",
+    title: "Portalda yeni istekler döngüyü yeniden başlatıyor",
+    date: "Kasım 2026",
+    highlights: [
+      "Deploya hazır bir portala CEO sohbetinden yazdığın konu, istek veya geri bildirim artık normal bir sohbet gibi CEO'ya kalmıyor; beş ekipli döngü yeniden başlıyor (CEO → Ürün Sahibi → yazılım → inceleme → test → final).",
+      "Yeni istek önceki fikre ve IDEA.md dosyasına ekleniyor; projenin kodu ve docs/ klasörü korunuyor.",
+      "Portal çalışırken yazdığın istek sıraya alınıyor ve mevcut tur bittikten sonra otomatik işleniyor.",
+    ],
+    notes: [
+      "Görev atama aşamasında döngünün takılmasına yol açan zamanlama hatası düzeltildi.",
+    ],
+  },
+  {
     version: "1.0.9",
     title: "Görev bildirimleri artık kullanıcı mesajı gibi görünmüyor",
     date: "Kasım 2026",

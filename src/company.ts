@@ -593,6 +593,29 @@ Görev:
   }
 }
 
+/**
+ * Deploya hazır portala yazılan yeni bir isteği mevcut fikre ekler.
+ *
+ * Portal yeniden çalıştırıldığında CEO, Ürün Sahibi ve diğer ajanlar bu
+ * birleşik metni görür; önceki istekler ve proje kapsamı kaybolmaz.
+ */
+export function appendCompanyRequest(idea: string, request: string): string {
+  const base = (idea || "").trim();
+  const extra = (request || "").trim();
+  if (!extra) return base;
+  const stamp = new Date().toLocaleString("tr-TR", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  // İstemlerin sınırsız büyümesini önle: her iki parçayı da makul tut.
+  const head = base.length > 6_000 ? `${base.slice(0, 6_000)}\n…` : base;
+  const tail = extra.length > 6_000 ? `${extra.slice(0, 6_000)}\n…` : extra;
+  return `${head}\n\n---\n## Yeni istek · ${stamp}\n${tail}`;
+}
+
 /** Yeni portal sayfası için fikirden kısa, benzersiz olmayan bir ad üretir. */
 export function portalPageName(idea: string): string {
   const clean = (idea || "").replace(/\s+/g, " ").trim();

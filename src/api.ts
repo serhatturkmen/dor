@@ -21,7 +21,7 @@ import type {
   UsageSnapshot,
 } from "./types";
 
-export const APP_VERSION = "1.0.9";
+export const APP_VERSION = "1.0.10";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?

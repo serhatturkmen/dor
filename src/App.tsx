@@ -75,6 +75,7 @@ import {
   COMPANY_ROLE_ORDER,
   ROLE_META,
   STAGE_ROLE,
+  appendCompanyRequest,
   buildCompanyPrompt,
   companyAgentSession,
   companyHandoffPath,
@@ -202,6 +203,8 @@ export default function App() {
   const lastSaveAt = useRef(0);
   const toastTimer = useRef<number | null>(null);
   const stateRef = useRef<Persisted | null>(null);
+  /** Güncel çalışan oturumlar; callback'lerde bayat closure kullanmamak için. */
+  const runningRef = useRef<Set<string>>(new Set());
   const firstSave = useRef(true);
   /** Şirket ajanlarının son akış metinleri (karar işareti için). */
   const companyBuffers = useRef<Record<string, string>>({});
@@ -213,6 +216,7 @@ export default function App() {
   const companyFailRef = useRef<(sessionId: string, text?: string) => void>(() => undefined);
 
   stateRef.current = state;
+  runningRef.current = running;
 
   const showToast = useCallback((message: string, tone: "info" | "error" = "info") => {
     setToast({ text: message, tone });
@@ -1074,7 +1078,10 @@ export default function App() {
       if (!current) return;
       // Claude çalışırken yeni süreç başlatılmaz; mesaj sıraya alınır ve
       // mevcut tur bitince otomatik gönderilir.
-      if (running.has(session.id) || activeSessions.current.has(session.id)) {
+      // `running` state'i bir sonraki render'a kadar bayat olabilir; şirket
+      // akışı 500 ms sonra aynı ajana yeniden gönderdiğinde bunu yanlışlıkla
+      // "hâlâ çalışıyor" sanmamak için güncel ref kullanılır.
+      if (runningRef.current.has(session.id) || activeSessions.current.has(session.id)) {
         const queue = queuedMessages.current.get(session.id) ?? [];
         queue.push(text);
         queuedMessages.current.set(session.id, queue);
@@ -1159,6 +1166,66 @@ export default function App() {
 
   /** Aynı aşamanın iki kez ilerlemesini engelleyen anahtarlar (portal başına). */
   const companyAdvanced = useRef<Set<string>>(new Set());
+
+  /** Çalışma sürerken yazılan yeni istekler; akış bitince döngüye verilir. */
+  const pendingCompanyRequests = useRef<Record<string, string[]>>({});
+
+  /**
+   * Portala yazılan yeni isteği mevcut projenin üzerine yeni bir döngü
+   * olarak başlatır. Ajanlar yeniden CEO brifinginden başlar; önceki docs/
+   * ve kod korunur, IDEA.md yeni istekle güncellenir.
+   */
+  const startCompanyCycle = useCallback(
+    async (run: CompanyRun, request: string) => {
+      const text = request.trim();
+      if (!text || companyPreparing) return;
+      setCompanyPreparing(true);
+      try {
+        const idea = appendCompanyRequest(run.idea, text);
+        // IDEA.md güncellenir; böylece CEO brifingi yeni isteği de kapsar.
+        try {
+          await api.prepareCompanyWorkspace(run.cwd, idea);
+        } catch (err) {
+          console.warn("IDEA.md güncellenemedi", err);
+        }
+        // Bu portalın önceki turu hâlâ çalışıyorsa durdur; yeni istek öncelikli.
+        (stateRef.current?.sessions ?? []).forEach((session) => {
+          if (
+            session.page === run.page &&
+            session.locked &&
+            session.agentRole &&
+            running.has(session.id)
+          ) {
+            api.stopSession(session.id).catch(() => undefined);
+          }
+        });
+        const resetRun: CompanyRun = {
+          ...createCompanyRun(idea, run.cwd, run.page),
+          tokens: run.tokens,
+        };
+        setState((prev) =>
+          prev
+            ? {
+                ...prev,
+                activePage: run.page,
+                companies: (prev.companies ?? []).map((item) =>
+                  item.page === run.page ? resetRun : item,
+                ),
+              }
+            : prev,
+        );
+        // Eski çalışmanın aşama anahtarları yeni döngüyü engellemesin.
+        for (const key of companyAdvanced.current) {
+          if (key.startsWith(`${run.id}:`)) companyAdvanced.current.delete(key);
+        }
+        showToast("Şirket portalı: istek ekibe iletildi, döngü başladı");
+        window.setTimeout(() => void runCompanyStage(resetRun), 350);
+      } finally {
+        setCompanyPreparing(false);
+      }
+    },
+    [companyPreparing, runCompanyStage, running, showToast],
+  );
 
   /** Bir ajan bitince şirket akışını bir sonraki aşamaya taşır. */
   const advanceCompany = useCallback(
@@ -1247,12 +1314,19 @@ export default function App() {
       if (next.status === "running") {
         window.setTimeout(() => void runCompanyStage(next), 500);
       } else if (next.status === "done") {
-        showToast("Şirket portalı: proje deploya hazır ✓");
+        // Çalışma sırasında yazılmış istekler varsa döngü yeniden başlar.
+        const queued = pendingCompanyRequests.current[next.page] ?? [];
+        if (queued.length > 0) {
+          delete pendingCompanyRequests.current[next.page];
+          void startCompanyCycle(next, queued.join("\n\n"));
+        } else {
+          showToast("Şirket portalı: proje deploya hazır ✓");
+        }
       } else if (next.status === "error") {
         showToast(`Şirket portalı: ${next.message}`, "error");
       }
     },
-    [chatId, runCompanyStage, showToast],
+    [chatId, runCompanyStage, showToast, startCompanyCycle],
   );
 
   /** Şirket ajanlarının izin isteklerini kullanıcıya sormadan onaylar. */
@@ -1304,6 +1378,45 @@ export default function App() {
   companyAdvanceRef.current = advanceCompany;
   companyAllowRef.current = allowCompany;
   companyFailRef.current = failCompanyAgent;
+
+  /**
+   * Sohbet penceresinden gelen mesajı yönlendirir.
+   *
+   * Şirket portalının CEO kartına yazılan istek/geri bildirim normal bir
+   * Claude oturumuna gitmez; beş ekipli döngüye verilir. Böylece CEO işi tek
+   * başına yapmak yerine Ürün Sahibi'ne, yazılım ekibine, incelemeye ve teste
+   * devreder.
+   */
+  const sendChatMessage = useCallback(
+    (session: Session, text: string): boolean => {
+      const value = text.trim();
+      const current = stateRef.current;
+      const run = current
+        ? (current.companies ?? []).find((item) => item.page === session.page)
+        : undefined;
+      const isCompanyCeo = session.locked && session.agentRole === "ceo";
+      // Slash komutları (/model gibi) oturuma özgüdür; döngüye girmez.
+      if (!isCompanyCeo || !run || !value || value.startsWith("/")) {
+        void sendMessage(session, text);
+        return true;
+      }
+      if (run.status === "running") {
+        // Akışı yarıda kesme; isteği sıraya al ve bitince döngüye ver.
+        const queue = pendingCompanyRequests.current[run.page] ?? [];
+        queue.push(value);
+        pendingCompanyRequests.current[run.page] = queue;
+        showToast("Portal çalışıyor: istek sıraya alındı");
+        return false;
+      }
+      if (companyPreparing) {
+        showToast("Portal hazırlanıyor; isteği biraz sonra tekrar yaz", "error");
+        return false;
+      }
+      void startCompanyCycle(run, value);
+      return true;
+    },
+    [companyPreparing, sendMessage, showToast, startCompanyCycle],
+  );
 
   /** Şirket portalını başlatır: sayfayı, 5 ajanı ve otomatik akışı kurar. */
   const startCompany = useCallback(
@@ -2124,7 +2237,7 @@ export default function App() {
               return next;
             });
           }}
-          onSend={(text) => sendMessage(chatSession, text)}
+          onSend={(text) => sendChatMessage(chatSession, text)}
           onStop={() => stopSession(chatSession.id)}
           onOpenTerminal={() => openTerminal(chatSession)}
           onModelChange={(model) => updateSession(chatSession.id, { model })}

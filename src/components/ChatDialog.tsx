@@ -19,7 +19,8 @@ interface ChatDialogProps {
   running: boolean;
   initialMessage?: string;
   onClose: () => void;
-  onSend: (text: string) => void;
+  /** Mesaj gönderilir; `false` dönerse istek sıraya alındı, çalışmıyor. */
+  onSend: (text: string) => boolean | void;
   onStop: () => void;
   onOpenTerminal: () => void;
   onModelChange: (model: string) => void;
@@ -208,9 +209,9 @@ export function ChatDialog({
       setDraft("");
       if (textareaRef.current) textareaRef.current.style.height = "auto";
       setItems((prev) => [...prev, { role: "user", text: value }]);
-      setIsRunning(true);
       scrollToBottom(true);
-      onSend(value);
+      // Kuyruğa alınan istek için "çalışıyor" göstergesi açılmasın.
+      if (onSend(value) !== false) setIsRunning(true);
     },
     [onSend, scrollToBottom],
   );
