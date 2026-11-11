@@ -16,12 +16,13 @@ import type {
   RunnerEvent,
   Session,
   Settings,
+  SpeechClip,
   TerminalResult,
   UpdateCheck,
   UsageSnapshot,
 } from "./types";
 
-export const APP_VERSION = "1.0.10";
+export const APP_VERSION = "1.0.11";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -180,6 +181,22 @@ export const api = {
   terminalKill: async (sessionId: string): Promise<boolean> => {
     if (!IS_TAURI) return false;
     return invoke<boolean>("terminal_kill", { sessionId });
+  },
+
+  /** Metni sağlayıcının seslendirme modeliyle MP3'e çevirir. */
+  speakText: async (settings: Settings, text: string): Promise<SpeechClip> => {
+    if (!IS_TAURI) {
+      throw new Error("Seslendirme yalnızca masaüstü uygulamasında kullanılabilir.");
+    }
+    return invoke<SpeechClip>("speak_text", { settings, text });
+  },
+
+  /** Seslendirilen sesi seçilen dosyaya yazar. */
+  saveAudio: async (path: string, dataBase64: string): Promise<void> => {
+    if (!IS_TAURI) {
+      throw new Error("Ses dosyası yalnızca masaüstü uygulamasında kaydedilebilir.");
+    }
+    return invoke<void>("save_audio", { path, dataBase64 });
   },
 
   deleteTranscript: async (sessionId: string, cwd: string, settings: Settings): Promise<boolean> => {

@@ -21,6 +21,19 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.11",
+    title: "Sohbet mesajlarını sesli dinle ve MP3 olarak indir",
+    date: "Kasım 2026",
+    highlights: [
+      "Her sohbet balonunun altındaki Dinle düğmesi mesajı sağlayıcının seslendirme modeliyle (voxcpm2) okur; aynı düğme çalan sesi durdurur.",
+      "İndir düğmesi seslendirilen metni MP3 olarak kaydeder; dosya adı oturum ve mesaj sırasına göre önerilir.",
+      "Seslendirmede kod blokları atlanır, markdown işaretleri temizlenir; aynı mesajın sesi yeniden üretilmeden önbellekten çalınır.",
+    ],
+    notes: [
+      "Seslendirme, Ayarlar → Sağlayıcı bölümündeki ANTHROPIC_BASE_URL ve belirteç ile çalışır.",
+    ],
+  },
+  {
     version: "1.0.10",
     title: "Portalda yeni istekler döngüyü yeniden başlatıyor",
     date: "Kasım 2026",

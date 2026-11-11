@@ -2,6 +2,7 @@ mod claude;
 mod commands;
 mod company;
 mod model;
+mod speech;
 mod store;
 mod update;
 mod usage;
@@ -70,6 +71,8 @@ pub fn run() {
             commands::company_read_file,
             commands::terminal_run,
             commands::terminal_kill,
+            commands::speak_text,
+            commands::save_audio,
             commands::app_version,
             commands::update_check,
             commands::update_git_pull,

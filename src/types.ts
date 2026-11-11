@@ -182,6 +182,12 @@ export interface TerminalResult {
   code: number;
 }
 
+/** Sağlayıcının seslendirme yanıtı: base64 ses verisi ve MIME türü. */
+export interface SpeechClip {
+  audio: string;
+  mime: string;
+}
+
 export interface UsageSnapshot {
   todayTokens: number;
   todayInput: number;

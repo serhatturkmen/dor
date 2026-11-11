@@ -1796,6 +1796,60 @@ select.input {
   color: #ece7ff;
 }
 
+/* Seslendirme denetimleri (Dinle / İndir) */
+.bubble-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+  opacity: 0.72;
+  transition: opacity 120ms ease;
+}
+
+.bubble:hover .bubble-actions,
+.bubble-actions:focus-within {
+  opacity: 1;
+}
+
+.bubble-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.bubble-action:hover:not(:disabled) {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.12);
+  border-color: rgba(139, 92, 246, 0.28);
+}
+
+.bubble-action.active {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.16);
+  border-color: rgba(139, 92, 246, 0.35);
+}
+
+.bubble-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mini-spinner {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+
 .code-block {
   margin: 0;
   padding: 10px 12px;
@@ -2849,6 +2903,8 @@ select.input {
 }
 
 [data-theme="light"] .bubble-text { color: #1c2438; }
+[data-theme="light"] .bubble-action:hover:not(:disabled),
+[data-theme="light"] .bubble-action.active { color: #5b21b6; }
 [data-theme="light"] .bubble.user .bubble-text { color: #3b1d8f; }
 [data-theme="light"] .md-heading { color: #131a2c; }
 [data-theme="light"] .md-list { color: #1c2438; }

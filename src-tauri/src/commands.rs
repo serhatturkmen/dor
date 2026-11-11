@@ -5,6 +5,7 @@ use crate::company;
 use crate::model::{
     DiscoveredSession, Message, Persisted, Session, Settings, TerminalResult, UsageSnapshot,
 };
+use crate::speech::{self, SpeechClip};
 use crate::store;
 use crate::update::{self, UpdateCheck};
 use crate::usage;
@@ -139,6 +140,21 @@ pub async fn terminal_run(
 #[tauri::command]
 pub fn terminal_kill(state: State<'_, AppState>, session_id: String) -> bool {
     claude::kill_terminal(&state.terminals, &session_id)
+}
+
+/// Metni sağlayıcının seslendirme modeliyle (`voxcpm2`) MP3'e çevirir.
+#[tauri::command]
+pub async fn speak_text(settings: Settings, text: String) -> Result<SpeechClip, String> {
+    // Ağ isteği uzun sürebilir; ana iş parçacığını bloklamayalım.
+    tauri::async_runtime::spawn_blocking(move || speech::synthesize(&settings, &text))
+        .await
+        .map_err(|err| format!("seslendirme başarısız: {err}"))?
+}
+
+/// Seslendirilen sesi seçilen yola kaydeder.
+#[tauri::command]
+pub fn save_audio(path: String, data_base64: String) -> Result<(), String> {
+    speech::save_audio(&path, &data_base64)
 }
 
 #[tauri::command]

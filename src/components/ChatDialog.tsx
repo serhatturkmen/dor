@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 
 import { api, onRunnerEvent, shorten } from "../api";
-import type { Message, RunnerEvent, Session, Settings } from "../types";
-import { IconClose, IconRefresh, IconSend, IconStop, IconTerminal, IconTrash } from "./Icons";
+import type { Message, RunnerEvent, Session, Settings, SpeechClip } from "../types";
+import { base64ToBytes, speakableText, speechFileName } from "../speech";
+import {
+  IconClose,
+  IconDownload,
+  IconRefresh,
+  IconSend,
+  IconStop,
+  IconTerminal,
+  IconTrash,
+  IconVolume,
+} from "./Icons";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { SlashMenu } from "./SlashMenu";
@@ -85,6 +96,15 @@ export function ChatDialog({
   const [isRunning, setIsRunning] = useState(running);
   const [effectiveModel, setEffectiveModel] = useState(session.model);
   const [statusNote, setStatusNote] = useState("");
+  const [speech, setSpeech] = useState<{ index: number; status: "loading" | "playing" } | null>(
+    null,
+  );
+  const [speechError, setSpeechError] = useState("");
+  const [busyDownload, setBusyDownload] = useState<number | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const clipsRef = useRef<Map<string, SpeechClip>>(new Map());
+  const speechSeq = useRef(0);
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashHidden, setSlashHidden] = useState(false);
   const slashOpenRef = useRef(false);
@@ -95,6 +115,102 @@ export function ChatDialog({
   const itemsRef = useRef<ChatItem[]>([]);
 
   itemsRef.current = items;
+
+  // Seslendirme metni kod bloklarından arındırılır; her balon için bir kez
+  // hesaplanır (regex'ler uzun sohbetlerde her render'da çalışmasın).
+  const speakables = useMemo(() => items.map((item) => speakableText(item.text)), [items]);
+
+  /** Çalan sesi durdurur ve bekleyen seslendirme isteğini geçersiz kılar. */
+  const stopAudio = useCallback(() => {
+    speechSeq.current += 1;
+    if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.pause();
+      audioRef.current.src = "";
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    setSpeech(null);
+  }, []);
+
+  useEffect(() => () => stopAudio(), [stopAudio]);
+
+  /** Aynı metin için sesi yeniden üretmemek üzere önbellekten okur. */
+  const clipFor = useCallback(
+    async (text: string): Promise<SpeechClip> => {
+      const cached = clipsRef.current.get(text);
+      if (cached) return cached;
+      const clip = await api.speakText(settings, text);
+      clipsRef.current.set(text, clip);
+      return clip;
+    },
+    [settings],
+  );
+
+  const playSpeech = useCallback(
+    async (index: number) => {
+      const text = speakables[index] ?? "";
+      if (!text) return;
+      if (speech?.index === index && speech.status === "playing") {
+        stopAudio();
+        return;
+      }
+      stopAudio();
+      const seq = speechSeq.current;
+      setSpeechError("");
+      setSpeech({ index, status: "loading" });
+      try {
+        const clip = await clipFor(text);
+        if (seq !== speechSeq.current) return;
+        const url = URL.createObjectURL(
+          new Blob([base64ToBytes(clip.audio)], { type: clip.mime }),
+        );
+        audioUrlRef.current = url;
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => stopAudio();
+        audio.onerror = () => {
+          stopAudio();
+          setSpeechError("Ses oynatılamadı; dosyayı indirip deneyebilirsin.");
+        };
+        await audio.play();
+        if (seq !== speechSeq.current) return;
+        setSpeech({ index, status: "playing" });
+      } catch (err) {
+        if (seq !== speechSeq.current) return;
+        stopAudio();
+        setSpeechError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [clipFor, speakables, speech, stopAudio],
+  );
+
+  const downloadSpeech = useCallback(
+    async (index: number) => {
+      const text = speakables[index] ?? "";
+      if (!text || busyDownload !== null) return;
+      setSpeechError("");
+      setBusyDownload(index);
+      try {
+        const clip = await clipFor(text);
+        const path = await save({
+          defaultPath: speechFileName(session.name, index),
+          filters: [{ name: "Ses", extensions: ["mp3"] }],
+        });
+        if (!path) return;
+        await api.saveAudio(path, clip.audio);
+      } catch (err) {
+        setSpeechError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusyDownload(null);
+      }
+    },
+    [busyDownload, clipFor, session.name, speakables],
+  );
 
   const scrollToBottom = useCallback((force = false) => {
     const el = scrollRef.current;
@@ -355,6 +471,43 @@ export function ChatDialog({
                 <div className={`bubble ${item.role}`}>
                   <div className="bubble-role">{ROLE_LABEL[item.role] || item.role.toUpperCase()}</div>
                   <RichText text={item.text} />
+                  {item.role !== "error" ? (
+                    <div className="bubble-actions">
+                      <button
+                        className={`bubble-action${
+                          speech?.index === index && speech.status === "playing" ? " active" : ""
+                        }`}
+                        disabled={
+                          !speakables[index] ||
+                          (speech?.index === index && speech.status === "loading")
+                        }
+                        onClick={() => void playSpeech(index)}
+                        title={
+                          speakables[index]
+                            ? "Bu mesajı sesli dinle"
+                            : "Seslendirilecek metin yok (yalnızca kod bloğu)"
+                        }
+                      >
+                        {speech?.index === index && speech.status === "loading" ? (
+                          <span className="mini-spinner" />
+                        ) : speech?.index === index && speech.status === "playing" ? (
+                          <IconStop size={12} />
+                        ) : (
+                          <IconVolume size={13} />
+                        )}
+                        {speech?.index === index && speech.status === "playing" ? "Durdur" : "Dinle"}
+                      </button>
+                      <button
+                        className="bubble-action"
+                        disabled={!speakables[index] || busyDownload !== null}
+                        onClick={() => void downloadSpeech(index)}
+                        title="Seslendirilen sesi MP3 olarak indir"
+                      >
+                        <IconDownload size={13} />
+                        {busyDownload === index ? "İndiriliyor…" : "İndir"}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             ))
@@ -404,7 +557,8 @@ export function ChatDialog({
             </button>
           </div>
           <div className="composer-hint">
-            {statusNote ||
+            {speechError ||
+              statusNote ||
               (isRunning
                 ? "Claude çalışıyor… yazdığın mesaj sıraya alınır · kesmek için Durdur"
                 : "Hazır · Enter ile gönder")}
