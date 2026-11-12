@@ -21,6 +21,18 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.12",
+    title: "Seslendirme için konuşmacı sesi seçimi",
+    date: "Kasım 2026",
+    highlights: [
+      "Ayarlar → Genel bölümündeki “Konuşmacı sesi” ile Deniz, Ece, Emre ve Kaan seslerinden biri seçilir; “Dinle” ve “İndir” bu sesi kullanır.",
+      "Seçim kaydedildikten sonraki seslendirmelerde geçerli olur; eski sesle üretilmiş önbellek çalınmaz.",
+    ],
+    notes: [
+      "Ses seçenekleri sağlayıcının voxcpm2 modeliyle gelir; sağlayıcı ayarlarında Evren LLM seçili olmalıdır.",
+    ],
+  },
+  {
     version: "1.0.11",
     title: "Sohbet mesajlarını sesli dinle ve MP3 olarak indir",
     date: "Kasım 2026",

@@ -63,6 +63,8 @@ export interface Settings {
   updateLastSeenVersion: string;
   /** Şirket ajanları her görev sınırında yeni bağlamla devam etsin mi? */
   companyContextReset: boolean;
+  /** Seslendirmede kullanılan konuşmacı sesi (`deniz`, `ece`, `emre`, `kaan`). */
+  speechVoice: string;
 }
 
 export interface WindowGeom {

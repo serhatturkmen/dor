@@ -67,6 +67,7 @@ export function demoState(): Persisted {
       updateAutoCheck: true,
       updateLastSeenVersion: "",
       companyContextReset: true,
+      speechVoice: "deniz",
     },
     sessions: [
       session({

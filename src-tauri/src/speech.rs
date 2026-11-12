@@ -10,6 +10,8 @@ use crate::model::Settings;
 
 /// Evren LLM'in metin seslendirme modeli.
 const TTS_MODEL: &str = "voxcpm2";
+/// Seçim boşsa kullanılan varsayılan konuşmacı sesi.
+const DEFAULT_VOICE: &str = "deniz";
 const TTS_TIMEOUT_SECS: &str = "120";
 
 #[derive(Debug, Clone, Serialize)]
@@ -55,6 +57,20 @@ fn speech_url(base: &str) -> String {
     } else {
         format!("{base}/v1/audio/speech")
     }
+}
+
+/// Ses isteğinin JSON gövdesini kurar; seçili ses boşsa varsayılana düşer.
+fn speech_body(settings: &Settings, input: &str) -> String {
+    let voice = settings.speech_voice.trim();
+    let voice = if voice.is_empty() { DEFAULT_VOICE } else { voice };
+    json!({
+        "model": TTS_MODEL,
+        "input": input,
+        "voice": voice,
+        "response_format": "mp3",
+        "speed": 1.0,
+    })
+    .to_string()
 }
 
 fn escape_curl(value: &str) -> String {
@@ -115,13 +131,7 @@ pub fn synthesize(settings: &Settings, text: &str) -> Result<SpeechClip, String>
 
     let (base, token) = credentials(settings)?;
     let url = speech_url(&base);
-    let body = json!({
-        "model": TTS_MODEL,
-        "input": input,
-        "response_format": "mp3",
-        "speed": 1.0,
-    })
-    .to_string();
+    let body = speech_body(settings, input);
 
     let temp = TempDir::create()?;
     let body_path = temp.join("body.json");
@@ -302,6 +312,30 @@ mod tests {
         }
         settings.env_extra = map;
         settings
+    }
+
+    #[test]
+    fn speech_body_includes_selected_voice() {
+        let settings = settings_with(&[
+            ("ANTHROPIC_BASE_URL", "https://evren.example"),
+            ("ANTHROPIC_AUTH_TOKEN", "token"),
+        ]);
+        let mut settings = settings;
+        settings.speech_voice = "ece".to_string();
+        let body: serde_json::Value =
+            serde_json::from_str(&speech_body(&settings, "Merhaba")).unwrap();
+        assert_eq!(body["voice"], "ece");
+        assert_eq!(body["model"], TTS_MODEL);
+        assert_eq!(body["input"], "Merhaba");
+    }
+
+    #[test]
+    fn speech_body_falls_back_to_default_voice() {
+        let mut settings = Settings::default();
+        settings.speech_voice = "  ".to_string();
+        let body: serde_json::Value =
+            serde_json::from_str(&speech_body(&settings, "Merhaba")).unwrap();
+        assert_eq!(body["voice"], DEFAULT_VOICE);
     }
 
     #[test]

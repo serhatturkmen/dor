@@ -37,6 +37,14 @@ const ENV = {
 
 const PROVIDER_KEYS: string[] = Object.values(ENV);
 
+/** `voxcpm2` modelinin hazır konuşmacı sesleri. */
+const SPEECH_VOICES: { id: string; label: string }[] = [
+  { id: "deniz", label: "Deniz" },
+  { id: "ece", label: "Ece" },
+  { id: "emre", label: "Emre" },
+  { id: "kaan", label: "Kaan" },
+];
+
 const EVREN_PRESET: Record<string, string> = {
   [ENV.baseUrl]: "https://evren-llmapi.ssyz.org.tr",
   [ENV.model]: "glm-5.3",
@@ -56,7 +64,11 @@ const MODEL_FIELDS: { key: string; label: string; placeholder: string }[] = [
 ];
 
 export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProps) {
-  const [draft, setDraft] = useState<Settings>({ ...settings });
+  // Eski demo kayıtlarında `speechVoice` bulunmayabilir; varsayılana düş.
+  const [draft, setDraft] = useState<Settings>({
+    ...settings,
+    speechVoice: settings.speechVoice || "deniz",
+  });
   const [tab, setTab] = useState<Tab>("general");
   const [probe, setProbe] = useState("");
   const [resolved, setResolved] = useState("");
@@ -341,6 +353,28 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     onChange={(event) => patch("animate", event.target.checked)}
                   />
                 </div>
+              </section>
+
+              <section className="settings-section">
+                <h4>Seslendirme</h4>
+                <label className="field">
+                  <span className="field-label">Konuşmacı sesi</span>
+                  <select
+                    className="input"
+                    value={draft.speechVoice || "deniz"}
+                    onChange={(event) => patch("speechVoice", event.target.value)}
+                  >
+                    {SPEECH_VOICES.map((voice) => (
+                      <option key={voice.id} value={voice.id}>
+                        {voice.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="field-hint">
+                    Sohbetteki “Dinle” ve “İndir” düğmeleri metni bu sesle okur. Değişiklik
+                    kaydedildikten sonraki seslendirmelerde geçerli olur.
+                  </span>
+                </label>
               </section>
             </>
           ) : null}
