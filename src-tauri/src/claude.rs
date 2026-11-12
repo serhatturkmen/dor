@@ -653,6 +653,22 @@ pub fn spawn(
     // etkisiz kalır ve istemler doğrudan reddedilir.
     cmd.env("CLAUDE_CODE_ENTRYPOINT", "sdk-ts");
     apply_env(&mut cmd, &settings.env_extra);
+    // Auto mode'un sunucu taraflı güvenlik kontrolleri yalnızca Anthropic uç
+    // noktasına doğrudan bağlanınca ücretsiz çalışır. Arada bir LLM gateway'i
+    // varsa istekteki `safeguards` alanı ve yanıttaki `safeguard_results`
+    // kaybolur; Claude Code yerel sınıflandırıcıya düşer. Headless oturumda
+    // (`-p`) bu uyarı cevaplanamadığı için her oturumda sohbete düşer.
+    // Kontrolü baştan istememek davranışı değiştirmez, yalnızca uyarıyı keser.
+    if !settings.env_extra.contains_key("CLAUDE_CODE_AUTO_MODE_SERVER") {
+        let direct = settings
+            .env_extra
+            .get("ANTHROPIC_BASE_URL")
+            .map(|url| url.contains("api.anthropic.com"))
+            .unwrap_or(true);
+        if !direct {
+            cmd.env("CLAUDE_CODE_AUTO_MODE_SERVER", "0");
+        }
+    }
 
     let mut child = match cmd.spawn() {
         Ok(child) => child,

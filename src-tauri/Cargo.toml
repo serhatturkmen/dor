@@ -1,6 +1,6 @@
 [package]
 name = "dot-orkestraci"
-version = "1.0.12"
+version = "1.0.13"
 description = "Dot Orkestraci Robot"
 authors = ["Dot"]
 edition = "2021"

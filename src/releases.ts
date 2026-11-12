@@ -21,6 +21,18 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.13",
+    title: "Auto mode ücret uyarısı gateway arkasında gösterilmesin",
+    date: "Kasım 2026",
+    highlights: [
+      "Sağlayıcı doğrudan Anthropic yerine bir LLM gateway'i üzerinden çalışırken oturum, sunucu taraflı auto mode kontrolünü artık istemez.",
+      "Böylece her yeni sohbetin başında düşen “bu oturum uygun değil” ücret uyarısı kalkar; izin denetimleri yerel sınıflandırıcıyla aynı şekilde sürer.",
+    ],
+    notes: [
+      "CLAUDE_CODE_AUTO_MODE_SERVER değişkeni kullanıcı tarafından tanımlıysa uygulama ona dokunmaz.",
+    ],
+  },
+  {
     version: "1.0.12",
     title: "Seslendirme için konuşmacı sesi seçimi",
     date: "Kasım 2026",
