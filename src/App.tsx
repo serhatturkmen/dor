@@ -2143,7 +2143,6 @@ export default function App() {
                 <SessionCard
                   key={placed.id}
                   session={placed}
-                  running={running.has(placed.id)}
                   selected={selectedId === placed.id}
                   onSelect={() => setSelectedId(placed.id)}
                   snap={settings.snap}
@@ -2248,7 +2247,6 @@ export default function App() {
           key={chatSession.id}
           session={chatSession}
           settings={settings}
-          running={running.has(chatSession.id)}
           initialMessage={pendingFirst[chatSession.id]}
           onClose={() => {
             setChatId(null);

@@ -17,7 +17,6 @@ import {
 
 interface SessionCardProps {
   session: Session;
-  running: boolean;
   /** Ok tuşlarıyla gezinmede seçili kart. */
   selected: boolean;
   snap: number;
@@ -55,7 +54,6 @@ const SIZE_PRESETS: { label: string; w: number; h: number }[] = [
 
 export function SessionCard({
   session,
-  running,
   selected,
   snap,
   step,
@@ -193,8 +191,10 @@ export function SessionCard({
     else setDraftName(session.name);
   };
 
+  // Durum etiketi yalnızca turun durumuna bakar; süreç canlı olsa bile tur
+  // bittiyse "ÇALIŞIYOR" denmez (sohbet penceresiyle aynı ölçüt).
   const statusLabel =
-    session.status === "running" || running
+    session.status === "running"
       ? "ÇALIŞIYOR"
       : session.status === "error"
         ? "HATA"
@@ -202,7 +202,7 @@ export function SessionCard({
           ? "TAMAM"
           : "BEKLEMEDE";
 
-  const statusClass = running ? "running" : session.status;
+  const statusClass = session.status;
 
   const preview = session.lastPreview || "Sohbeti açmak için çift tıkla";
   const terminalTail = session.terminal

@@ -28,7 +28,6 @@ interface ChatItem {
 interface ChatDialogProps {
   session: Session;
   settings: Settings;
-  running: boolean;
   initialMessage?: string;
   onClose: () => void;
   /** Mesaj gönderilir; `false` dönerse istek sıraya alındı, çalışmıyor. */
@@ -81,7 +80,6 @@ function finalizeAssistant(prev: ChatItem[], text: string): ChatItem[] {
 export function ChatDialog({
   session,
   settings,
-  running,
   initialMessage,
   onClose,
   onSend,
@@ -94,7 +92,9 @@ export function ChatDialog({
   const [items, setItems] = useState<ChatItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState("");
-  const [isRunning, setIsRunning] = useState(running);
+  // "Çalışıyor" yalnızca turun durumunu anlatır (kartla aynı ölçüt); süreç
+  // canlı kalsa bile tur bittiyse hazır sayılır.
+  const [isRunning, setIsRunning] = useState(session.status === "running");
   const [effectiveModel, setEffectiveModel] = useState(session.model);
   const [statusNote, setStatusNote] = useState("");
   const [speech, setSpeech] = useState<{ index: number; status: "loading" | "playing" } | null>(
@@ -299,8 +299,8 @@ export function ChatDialog({
   }, [historyMissing, isRunning, session.id, session.cwd, settings, scrollToBottom]);
 
   useEffect(() => {
-    setIsRunning(running);
-  }, [running]);
+    setIsRunning(session.status === "running");
+  }, [session.status]);
 
   // Açık pencereyken yazmaya başlayınca mesaj kutusuna gelinir.
   useEffect(() => registerTextInput(() => textareaRef.current), []);

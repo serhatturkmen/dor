@@ -21,6 +21,15 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.16",
+    title: "Kart ve sohbet penceresi aynı durumu gösteriyor",
+    date: "Kasım 2026",
+    highlights: [
+      "Ana sayfadaki oturum kartı ile sohbet penceresi artık durum etiketini aynı kaynaktan okuyor: tur bittiğinde ikisi de TAMAM der.",
+      "Claude süreci tur bittikten sonra kısa süre ayakta kalsa bile kart yanlışlıkla ÇALIŞIYOR göstermiyor.",
+    ],
+  },
+  {
     version: "1.0.14",
     title: "Yazmaya başlayınca giriş kutusu kendiliğinden odaklanıyor",
     date: "Kasım 2026",
