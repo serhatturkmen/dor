@@ -21,6 +21,18 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.14",
+    title: "Yazmaya başlayınca giriş kutusu kendiliğinden odaklanıyor",
+    date: "Kasım 2026",
+    highlights: [
+      "Ana sayfada ya da açık bir sohbet/terminal penceresinde hiçbir yere tıklamadan yazmaya başlayabilirsin: ilk karakter görünür giriş alanına odaklanıp yazılır.",
+      "Sohbet penceresi açılırken Claude transkripti henüz yazmamış olsa bile gönderdiğin ilk mesaj kaybolmuyor; süreç çalıştığı sürece geçmiş sessizce yenileniyor.",
+    ],
+    notes: [
+      "Ayarlar, Yeni oturum ve izin onayı gibi form pencereleri açıkken yazı arkadaki kutuya yönlenmez; ok tuşları ve Enter kısayolları değişmedi.",
+    ],
+  },
+  {
     version: "1.0.13",
     title: "Auto mode ücret uyarısı gateway arkasında gösterilmesin",
     date: "Kasım 2026",

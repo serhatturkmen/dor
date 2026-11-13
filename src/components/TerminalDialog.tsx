@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api, shorten } from "../api";
+import { registerTextInput } from "../focus";
 import type { Session, Settings } from "../types";
 import { IconClose, IconSend } from "./Icons";
 
@@ -33,6 +34,9 @@ export function TerminalDialog({
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // Açık pencereyken yazmaya başlayınca komut alanına gelinir.
+  useEffect(() => registerTextInput(() => inputRef.current), []);
 
   useEffect(() => {
     const el = bodyRef.current;

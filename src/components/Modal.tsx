@@ -24,6 +24,7 @@ export function Modal({ title, subtitle, onClose, children, footer, width = 580,
   return (
     <div
       className="modal-backdrop"
+      data-modal
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

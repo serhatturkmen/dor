@@ -408,6 +408,12 @@ Mod seçicisinden **Terminal** seçip bir komut yaz. Komut `timeout 120 bash -lc
 | `/` | Giriş kutusunda komut listesini aç |
 | `↑` / `↓` | Komut listesinde gezin |
 | `Tab` / `Enter` | Seçili komutu uygula |
+| Herhangi bir karakter | Açık pencerenin mesaj/komut kutusuna odaklan |
+
+Açık bir sohbet veya terminal penceresi varken hiçbir yere tıklamadan yazmaya
+başlayabilirsin: ilk karakter, o pencerenin giriş alanına odaklanıp yazılır.
+Pencere yoksa karakter ana sayfadaki hızlı kutuya gider. Bir form penceresi
+(Ayarlar, Yeni oturum, izin onayı vb.) açıkken bu davranış devre dışıdır.
 
 ## Eğik çizgi komutları
 

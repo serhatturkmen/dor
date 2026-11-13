@@ -40,6 +40,7 @@ import { SessionCard } from "./components/SessionCard";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TopBar, type UpdatePhase } from "./components/TopBar";
 import { UpdateNotesDialog } from "./components/UpdateNotesDialog";
+import { focusActiveTextInput, isTypingTarget } from "./focus";
 import { releaseFor, releasesSince, type ReleaseNote } from "./releases";
 import { IconImport, IconPlus, IconSpark } from "./components/Icons";
 import {
@@ -794,6 +795,27 @@ export default function App() {
         event.preventDefault();
         setModal("settings");
       }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // ---- yazmaya başlayınca görünür input'a odaklan --------------------
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // Yalnızca tek karakter üreten tuşlar (harf, rakam, noktalama, boşluk).
+      if (event.key.length !== 1) return;
+      // Yazı alanı zaten odaklıysa dokunma; karakter oraya gitsin.
+      if (isTypingTarget(event.target)) return;
+      // Form pencereleri (ayarlar, yeni oturum, izin, silme…) açıkken karışma.
+      if (document.querySelector("[data-modal]")) return;
+      // Boşluk odaklı bir düğmeyi tetikleyebilir; o davranışı çalma.
+      const target = event.target as HTMLElement | null;
+      if (event.key === " " && target?.closest("button, a")) return;
+      // Varsayılan davranış korunur: odaklanan alana karakter düşer.
+      focusActiveTextInput();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

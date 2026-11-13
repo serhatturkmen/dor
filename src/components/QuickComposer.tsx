@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import { IS_TAURI } from "../api";
+import { registerTextInput } from "../focus";
 import type { Settings } from "../types";
 import { IconFolder, IconSend, IconSpark } from "./Icons";
 import { ModelPicker } from "./ModelPicker";
@@ -44,6 +45,9 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
     setSlashIndex(0);
     setSlashHidden(false);
   }, [draft]);
+
+  // Odaklanmamışken yazmaya başlayınca bu kutuya gelinir.
+  useEffect(() => registerTextInput(() => textareaRef.current), []);
 
   // Varsayılan klasör dışarıdan değişirse (örn. başka yerden seçildiyse) kutu da güncellenir.
   useEffect(() => {

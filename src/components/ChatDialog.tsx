@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 
 import { api, onRunnerEvent, shorten } from "../api";
+import { registerTextInput } from "../focus";
 import type { Message, RunnerEvent, Session, Settings, SpeechClip } from "../types";
 import { base64ToBytes, speakableText, speechFileName } from "../speech";
 import {
@@ -224,17 +225,35 @@ export function ChatDialog({
     }
   }, []);
 
+  /** Transkript yokken gösterilecek son kullanıcı mesajı (karttan gönderilmiş olabilir). */
+  const seedMessage = useRef(
+    session.lastRole === "user" && session.lastPreview.trim() ? session.lastPreview : "",
+  );
+  /** Geçmiş boş döndü: transkript henüz yazılmamış. */
+  const [historyMissing, setHistoryMissing] = useState(false);
+
   const loadHistory = useCallback(
     (showSpinner = true) => {
       if (showSpinner) setLoading(true);
       api
         .loadHistory(session.id, session.cwd, settings)
         .then((messages) => {
-          setItems(toItems(messages));
+          const next = toItems(messages);
+          const empty = next.length === 0;
+          // Süreç yeni başladıysa CLI transkripti birkaç saniye sonra yazar.
+          // O ana kadar gönderilen ilk mesaj kaybolmasın diye yerel kopya eklenir.
+          if (empty && seedMessage.current) {
+            next.push({ role: "user", text: seedMessage.current });
+          }
+          setHistoryMissing(empty);
+          setItems(next);
           setLoading(false);
           scrollToBottom(true);
         })
-        .catch(() => setLoading(false));
+        .catch(() => {
+          setHistoryMissing(true);
+          setLoading(false);
+        });
     },
     [session.id, session.cwd, settings, scrollToBottom],
   );
@@ -243,9 +262,48 @@ export function ChatDialog({
     loadHistory();
   }, [loadHistory]);
 
+  // Claude süreci transkript dosyasını birkaç saniye sonra yazar. Pencere bu
+  // arada açıldıysa geçmiş boş döner ve ilk kullanıcı mesajı hiç görünmezdi;
+  // süreç çalıştığı sürece sessizce yeniden denenir.
+  useEffect(() => {
+    if (!historyMissing || !isRunning) return;
+    let cancelled = false;
+    let attempts = 0;
+    let timer = 0;
+    const retry = () => {
+      if (cancelled || attempts >= 24) return;
+      attempts += 1;
+      api
+        .loadHistory(session.id, session.cwd, settings)
+        .then((messages) => {
+          if (cancelled) return;
+          const next = toItems(messages);
+          // Transkript yazıldıysa yerel kopyanın yerine gerçek geçmiş gelir.
+          if (next.some((item) => item.role === "user")) {
+            setHistoryMissing(false);
+            setItems(next);
+            scrollToBottom();
+            return;
+          }
+          timer = window.setTimeout(retry, 500);
+        })
+        .catch(() => {
+          if (!cancelled) timer = window.setTimeout(retry, 500);
+        });
+    };
+    timer = window.setTimeout(retry, 500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [historyMissing, isRunning, session.id, session.cwd, settings, scrollToBottom]);
+
   useEffect(() => {
     setIsRunning(running);
   }, [running]);
+
+  // Açık pencereyken yazmaya başlayınca mesaj kutusuna gelinir.
+  useEffect(() => registerTextInput(() => textareaRef.current), []);
 
   // Komut menüsü açıkken Esc yalnızca menüyü kapatsın.
   useEffect(() => {
