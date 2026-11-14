@@ -21,8 +21,9 @@ import type {
   UpdateCheck,
   UsageSnapshot,
 } from "./types";
+import type { SessionActivity } from "./sync";
 
-export const APP_VERSION = "1.0.16";
+export const APP_VERSION = "1.0.17";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -102,6 +103,15 @@ export const api = {
   runningSessions: async (): Promise<string[]> => {
     if (!IS_TAURI) return [];
     return invoke<string[]>("running_sessions");
+  },
+
+  /** Oturumların transkript ve dış (terminal) süreç etkinliği. */
+  sessionActivity: async (
+    settings: Settings,
+    sessions: Session[],
+  ): Promise<SessionActivity[]> => {
+    if (!IS_TAURI) return [];
+    return invoke<SessionActivity[]>("session_activity", { settings, sessions });
   },
 
   loadHistory: async (

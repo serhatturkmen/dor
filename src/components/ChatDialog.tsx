@@ -117,6 +117,13 @@ export function ChatDialog({
 
   itemsRef.current = items;
 
+  // Kart durumu uygulama dışında da düzeltilebilir (terminalde sürdürülen ya
+  // da süreci bitmiş oturum). Durum eşitlemesi kartı güncellediğinde sohbet
+  // penceresi de aynı etiketi göstersin.
+  useEffect(() => {
+    setIsRunning(session.status === "running");
+  }, [session.status]);
+
   // Seslendirme metni kod bloklarından arındırılır; her balon için bir kez
   // hesaplanır (regex'ler uzun sohbetlerde her render'da çalışmasın).
   const speakables = useMemo(() => items.map((item) => speakableText(item.text)), [items]);
@@ -357,6 +364,18 @@ export function ChatDialog({
           }
           scrollToBottom();
           break;
+        case "notice": {
+          // Ölümcül olmayan uyarı: çalışma sürüyor, yalnızca bilgi balonu ekle.
+          const text = (event.text || "").trim();
+          if (!text) break;
+          setItems((prev) => {
+            const last = prev[prev.length - 1];
+            if (last && last.text.trim() === text) return prev;
+            return [...prev, { role: "system", text }];
+          });
+          scrollToBottom();
+          break;
+        }
         case "error":
           setIsRunning(false);
           setItems((prev) => [...prev, { role: "error", text: event.text || "Bilinmeyen hata" }]);

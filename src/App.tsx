@@ -41,6 +41,7 @@ import { SettingsDialog } from "./components/SettingsDialog";
 import { TopBar, type UpdatePhase } from "./components/TopBar";
 import { UpdateNotesDialog } from "./components/UpdateNotesDialog";
 import { focusActiveTextInput, isTypingTarget } from "./focus";
+import { reconcileStatus } from "./sync";
 import { releaseFor, releasesSince, type ReleaseNote } from "./releases";
 import { IconImport, IconPlus, IconSpark } from "./components/Icons";
 import {
@@ -446,6 +447,15 @@ export default function App() {
             }
           }
           break;
+        case "notice":
+          // Ölümcül olmayan uyarı (ör. reddedilen izin): Claude alternatif
+          // yollarla devam eder, bu yüzden durum "HATA"ya düşürülmez.
+          updateSession(id, (session) => ({
+            ...session,
+            lastPreview: event.text || session.lastPreview,
+            lastActivity: now(),
+          }));
+          break;
         case "error":
           updateSession(id, (session) => ({
             ...session,
@@ -707,6 +717,65 @@ export default function App() {
       unlisten?.();
     };
   }, [handleEvent, showToast]);
+
+  // ---- durum eşitleme -------------------------------------------------
+  // Claude oturumu uygulama dışında (terminalde) sürdürülebilir ya da süreç
+  // sessizce sonlanmış olabilir. Gerçek etkinliği periyodik okuyup kart
+  // durumlarını buna göre düzeltiyoruz; aksi hâlde kart "ÇALIŞIYOR" veya
+  // "BEKLEMEDE" yazısında takılı kalıyordu.
+  useEffect(() => {
+    if (!IS_TAURI || !booted) return;
+    let alive = true;
+    let busy = false;
+
+    const sync = async () => {
+      const current = stateRef.current;
+      if (!current || busy) return;
+      busy = true;
+      try {
+        const live = new Set(await api.runningSessions());
+        if (!alive) return;
+        setRunning((prev) => {
+          const same = prev.size === live.size && [...live].every((id) => prev.has(id));
+          return same ? prev : live;
+        });
+
+        const sessions = current.sessions.filter((item) => !item.terminal);
+        if (sessions.length === 0) return;
+        const activities = await api.sessionActivity(current.settings, sessions);
+        if (!alive) return;
+        const byId = new Map(activities.map((item) => [item.id, item]));
+        const at = Date.now();
+        setState((prev) => {
+          if (!prev) return prev;
+          let changed = false;
+          const next = prev.sessions.map((session) => {
+            const status = reconcileStatus(
+              session,
+              live.has(session.id),
+              byId.get(session.id),
+              at,
+            );
+            if (!status || status === session.status) return session;
+            changed = true;
+            return { ...session, status };
+          });
+          return changed ? { ...prev, sessions: next } : prev;
+        });
+      } catch (err) {
+        console.warn("durum eşitleme", err);
+      } finally {
+        busy = false;
+      }
+    };
+
+    void sync();
+    const timer = window.setInterval(sync, 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [booted]);
 
   // ---- kalıcılık ------------------------------------------------------
   useEffect(() => {

@@ -21,6 +21,19 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.17",
+    title: "Kart durumları gerçek Claude oturumuyla eşitleniyor",
+    date: "Kasım 2026",
+    highlights: [
+      "Sohbetler artık yalnızca uygulamanın gördüğü olaylara değil, transkripte ve çalışan Claude süreçlerine göre de değerlendiriliyor: terminalde sürdürülen ya da uygulama dışında başlatılan oturumlar doğru etiketi gösteriyor.",
+      "Süreç çoktan bitmişse kart “ÇALIŞIYOR” yazısında takılı kalmıyor; tamamlanmış geçmişi olan içe aktarılmış oturumlar “BEKLEMEDE” yerine “TAMAM” görünüyor.",
+      "CLI'nin kendi reddettiği bir araç izni artık ölümcül hata sayılmıyor; Claude alternatif yollarla devam ederken oturum “HATA” durumuna düşmüyor.",
+    ],
+    notes: [
+      "Durum eşitlemesi 5 saniyede bir çalışır; terminal kartlarına ve gerçek hata durumuna dokunmaz.",
+    ],
+  },
+  {
     version: "1.0.16",
     title: "Kart ve sohbet penceresi aynı durumu gösteriyor",
     date: "Kasım 2026",

@@ -195,11 +195,27 @@ kadar süreç bekler. `Durdur` seçilirse süreç stdin'iyle birlikte kapatılı
 | `permission_request` | arayüzde onay bekleyen araç izni (`requestId`, `tool`, `input`, `suggestions`) |
 | `assistant` | tamamlanmış asistan mesajı (ekranda gösterilen sonuç) |
 | `result` | tur bitti (token kullanımı, maliyet) |
+| `retrying` | sağlayıcı geçici olarak dolu; oturum yeniden deneniyor |
+| `notice` | ölümcül olmayan uyarı (ör. CLI'nin kendi reddettiği izin); durumu değiştirmez |
 | `stderr` / `error` / `exit` | hata ve kapanış |
 
 Kısmi (token token) `delta` ve araç (`tool`) olayları arayüze gönderilmez; bu
 sayede yanıt üretilirken biriken metnin tamamı her parçada IPC'den geçmez ve
 sohbet penceresi sürekli yeniden çizilmez.
+
+### Kart durumlarının eşitlenmesi
+
+Oturum durumu yalnızca uygulamanın gördüğü olaylardan değil, gerçek Claude
+oturumundan da okunur. `session_activity` komutu her kart için transkriptin son
+değişiklik zamanını, son kaydın türünü (`user` / `assistant`) ve `/proc`
+üzerinden o oturum kimliğiyle çalışan `claude` sürecini döndürür. Arayüz bunu
+5 saniyede bir yoklar ve `reconcileStatus` ile kart durumunu düzeltir:
+
+- Uygulama içinde çalışan süreç varsa kart **ÇALIŞIYOR** olur.
+- Terminalde `claude -p --resume …` çalışıyorsa oturum yine **ÇALIŞIYOR** sayılır.
+- Son kayıt kullanıcı mesajıysa ve transkript 90 saniye içinde yazıldıysa çalışma sürüyor demektir.
+- Süreç yoksa ve son kayıt Claude'un yanıtıysa kart **TAMAM**, hiç yanıt yoksa **BEKLEMEDE** olur.
+- Terminal kartları ve gerçek `HATA` durumu korunur.
 
 ### Farklı AI sağlayıcısı (proxy / uyumlu API)
 

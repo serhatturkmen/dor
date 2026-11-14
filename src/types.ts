@@ -263,6 +263,7 @@ export interface RunnerEvent {
     | "result"
     | "retrying"
     | "permission_request"
+    | "notice"
     | "error"
     | "stderr"
     | "exit";

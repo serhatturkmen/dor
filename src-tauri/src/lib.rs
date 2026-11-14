@@ -60,6 +60,7 @@ pub fn run() {
             commands::respond_permission,
             commands::stop_session,
             commands::running_sessions,
+            commands::session_activity,
             commands::load_history,
             commands::discover_sessions,
             commands::usage_snapshot,

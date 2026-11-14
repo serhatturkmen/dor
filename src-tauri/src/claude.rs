@@ -1,17 +1,19 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::model::{DiscoveredSession, Message, Session, Settings, TerminalResult, ToolRef};
+use crate::model::{
+    DiscoveredSession, Message, Session, SessionActivity, Settings, TerminalResult, ToolRef,
+};
 use crate::store;
 use crate::{AppState, PendingPermission, Runner, Runners, TerminalRuns};
 
@@ -912,6 +914,9 @@ fn handle_stream_value(
                 );
             }
             // CLI bir aracı onaya hiç sormadan reddettiyse bunu görünür kıl.
+            // Bu ölümcül bir hata değildir: Claude alternatif yollarla devam
+            // edebilir. Oturumu "HATA" durumuna düşürmek, süreç çalışmaya
+            // devam ederken arayüzün donmasına yol açıyordu.
             if value.get("subtype").and_then(|v| v.as_str()) == Some("permission_denied") {
                 let tool = value
                     .get("tool_name")
@@ -926,7 +931,7 @@ fn handle_stream_value(
                     app,
                     json!({
                         "sessionId": sid,
-                        "kind": "error",
+                        "kind": "notice",
                         "text": format!("{tool} için izin isteği reddedildi: {reason}"),
                     }),
                 );
@@ -1505,6 +1510,31 @@ mod tests {
     }
 
     #[test]
+    fn transcript_last_kind_ignores_metadata_lines() {
+        let dir = std::env::temp_dir().join(format!("dor-kind-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s1.jsonl");
+        let base = [
+            r#"{"type":"user","message":{"role":"user","content":"merhaba"}}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[]}}"#,
+            r#"{"type":"api-request","timestamp":"2026-11-14T16:00:00.000Z"}"#,
+            r#"{"type":"api-request-blob"}"#,
+        ];
+        fs::write(&path, base.join("\n")).unwrap();
+        assert_eq!(last_transcript_kind(&path), "assistant");
+
+        let with_user = format!(
+            "{}\n{}",
+            base.join("\n"),
+            r#"{"type":"user","message":{"role":"user","content":"devam"}}"#
+        );
+        fs::write(&path, with_user).unwrap();
+        assert_eq!(last_transcript_kind(&path), "user");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn history_ignores_task_notifications() {
         let dir = std::env::temp_dir().join(format!("dor-note-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -1607,6 +1637,130 @@ pub fn history(session_id: &str, cwd: &str, settings: &Settings) -> Vec<Message>
         Some(path) => parse_transcript(&path, Some(400)),
         None => Vec::new(),
     }
+}
+
+/// Transkriptin son anlamlı kaydını (`user` / `assistant`) döndürür.
+/// Dosyanın yalnızca son parçası okunur; büyük transkriptler baştan taranmaz.
+fn last_transcript_kind(path: &Path) -> String {
+    const TAIL_BYTES: u64 = 256 * 1024;
+    let Ok(mut file) = fs::File::open(path) else {
+        return String::new();
+    };
+    let len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    if len == 0 {
+        return String::new();
+    }
+    let start = len.saturating_sub(TAIL_BYTES);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return String::new();
+    }
+    let mut bytes = Vec::new();
+    if file.read_to_end(&mut bytes).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines: Vec<&str> = text.lines().collect();
+    // Dosyanın ortasından başladıysak ilk satır yarım kalmış olabilir.
+    if start > 0 && !lines.is_empty() {
+        lines.remove(0);
+    }
+    for line in lines.iter().rev() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        match value.get("type").and_then(|v| v.as_str()) {
+            Some("assistant") => return "assistant".to_string(),
+            Some("user") => return "user".to_string(),
+            _ => {}
+        }
+    }
+    String::new()
+}
+
+#[derive(Default)]
+struct ExternalProcess {
+    headless: bool,
+    interactive: bool,
+}
+
+/// `/proc` üzerinden verilen oturum kimlikleriyle ilişkili `claude`
+/// süreçlerini bulur. Terminalde sürdürülen oturumlar dor'un kendi süreç
+/// kaydında olmadığı için ayrıca taranır.
+fn external_processes(ids: &HashSet<String>) -> HashMap<String, ExternalProcess> {
+    let mut found: HashMap<String, ExternalProcess> = HashMap::new();
+    if ids.is_empty() {
+        return found;
+    }
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(raw) = fs::read(entry.path().join("cmdline")) else {
+            continue;
+        };
+        if raw.is_empty() {
+            continue;
+        }
+        let args: Vec<String> = raw
+            .split(|byte| *byte == 0)
+            .filter(|arg| !arg.is_empty())
+            .map(|arg| String::from_utf8_lossy(arg).to_string())
+            .collect();
+        let Some(id) = args.iter().find(|arg| ids.contains(arg.as_str())) else {
+            continue;
+        };
+        // Headless (`-p`) süreç tur bitince çıkar; etkileşimli oturum ise
+        // kullanıcı kapatana kadar açık kalır.
+        let headless = args.iter().any(|arg| arg == "-p" || arg == "--print");
+        let state = found.entry(id.clone()).or_default();
+        if headless {
+            state.headless = true;
+        } else {
+            state.interactive = true;
+        }
+    }
+    found
+}
+
+/// Her oturum için transkript ve dış süreç özetini toplar. Arayüz bunu
+/// kullanarak bayat kalan kart durumlarını gerçek duruma getirir.
+pub fn session_activity(sessions: &[Session], settings: &Settings) -> Vec<SessionActivity> {
+    let ids: HashSet<String> = sessions.iter().map(|session| session.id.clone()).collect();
+    let processes = external_processes(&ids);
+    sessions
+        .iter()
+        .map(|session| {
+            let path = transcript_for(&session.id, &session.cwd, settings);
+            let modified_ms = path
+                .as_ref()
+                .and_then(|path| fs::metadata(path).ok())
+                .and_then(|meta| meta.modified().ok())
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .map(|duration| duration.as_millis() as u64)
+                .unwrap_or(0);
+            let last_kind = path
+                .as_deref()
+                .map(last_transcript_kind)
+                .unwrap_or_default();
+            let process = processes.get(&session.id);
+            SessionActivity {
+                id: session.id.clone(),
+                modified_ms,
+                last_kind,
+                external_headless: process.map(|state| state.headless).unwrap_or(false),
+                external_interactive: process.map(|state| state.interactive).unwrap_or(false),
+            }
+        })
+        .collect()
 }
 
 pub fn empty_runners() -> Runners {

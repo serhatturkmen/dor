@@ -3,7 +3,8 @@ use tauri::State;
 use crate::claude;
 use crate::company;
 use crate::model::{
-    DiscoveredSession, Message, Persisted, Session, Settings, TerminalResult, UsageSnapshot,
+    DiscoveredSession, Message, Persisted, Session, SessionActivity, Settings, TerminalResult,
+    UsageSnapshot,
 };
 use crate::speech::{self, SpeechClip};
 use crate::store;
@@ -64,6 +65,20 @@ pub fn running_sessions(state: State<'_, AppState>) -> Vec<String> {
 #[tauri::command]
 pub fn load_history(session_id: String, cwd: String, settings: Settings) -> Vec<Message> {
     claude::history(&session_id, &cwd, &settings)
+}
+
+/// Oturumların transkript/dış süreç etkinliğini döndürür; arayüz kart
+/// durumlarını gerçek Claude oturumuyla eşitler.
+///
+/// Transkript kuyrukları okunabildiği için ana iş parçacığı bloklanmasın.
+#[tauri::command]
+pub async fn session_activity(
+    settings: Settings,
+    sessions: Vec<Session>,
+) -> Result<Vec<SessionActivity>, String> {
+    tauri::async_runtime::spawn_blocking(move || claude::session_activity(&sessions, &settings))
+        .await
+        .map_err(|err| format!("oturum etkinliği okunamadı: {err}"))
 }
 
 #[tauri::command]

@@ -72,6 +72,22 @@ impl Default for Session {
     }
 }
 
+/// Bir oturumun dor dışındaki gerçek Claude etkinliği. Kart durumu bu bilgiyle
+/// eşitlenir; böylece terminalde sürdürülen oturumlar da doğru görünür.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionActivity {
+    pub id: String,
+    /// Transkript dosyasının son yazılma zamanı (ms, epoch). Dosya yoksa 0.
+    pub modified_ms: u64,
+    /// Son anlamlı transkript kaydı: `user`, `assistant` veya boş.
+    pub last_kind: String,
+    /// Terminalde `claude -p …` olarak çalışan bir süreç var mı?
+    pub external_headless: bool,
+    /// Terminalde etkileşimli `claude --resume …` oturumu açık mı?
+    pub external_interactive: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
