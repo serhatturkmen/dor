@@ -109,6 +109,12 @@ pub fn claude_installed(settings: Settings) -> bool {
     claude::is_installed(&settings)
 }
 
+/// Claude Code kurulumunun son durumu (aşama, mesaj, günlük yolu).
+#[tauri::command]
+pub fn claude_install_status(settings: Settings) -> claude::InstallStatus {
+    claude::install_status(&settings)
+}
+
 /// Claude Code yoksa sessizce kurar; kuruluysa dokunmaz.
 ///
 /// Kullanıcıya soru sorulmaz ve `claude login` istenmez.

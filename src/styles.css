@@ -2628,6 +2628,49 @@ select.input {
   color: #ffd9d9;
 }
 
+/* Claude Code kurulum bandı: sessiz kurulumun görünür yüzü. */
+.claude-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 210;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(720px, calc(100vw - 48px));
+  padding: 9px 14px;
+  border-radius: 11px;
+  background: #171c28;
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  font-size: 12.5px;
+  line-height: 1.45;
+  animation: rise 0.18s ease;
+}
+
+.claude-banner.error {
+  background: #2a1519;
+  border-color: rgba(244, 114, 114, 0.55);
+  color: #ffd9d9;
+}
+
+.claude-banner .spinner {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: currentColor;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .boot {
   height: 100vh;
   display: flex;

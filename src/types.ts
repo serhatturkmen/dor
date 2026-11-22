@@ -237,6 +237,16 @@ export interface UpdateCheck {
   checkedAt: number;
 }
 
+/** Claude Code kurulumunun durumu (Ayarlar ve açılış bandı için). */
+export interface ClaudeInstallStatus {
+  installed: boolean;
+  /** `idle` | `installing` | `ok` | `error` */
+  phase: string;
+  message: string;
+  updatedAt: number;
+  logPath: string;
+}
+
 /** Claude'un araç kullanmadan önce istediği izin. */
 export interface PermissionRequest {
   sessionId: string;

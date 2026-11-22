@@ -76,6 +76,7 @@ pub fn run() {
             commands::usage_snapshot,
             commands::resolve_claude,
             commands::claude_installed,
+            commands::claude_install_status,
             commands::ensure_claude,
             commands::claude_version,
             commands::open_terminal,

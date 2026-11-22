@@ -64,7 +64,7 @@ replaceOnce(
 );
 replaceOnce(
   FILES.cargoLock,
-  /(name = "dot-orkestraci"\nversion = ")[^"]+(")/,
+  /(name = "dot-orkestraci"\r?\nversion = ")[^"]+(")/,
   `$1${to}$2`,
   "src-tauri/Cargo.lock",
 );

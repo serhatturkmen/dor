@@ -9,6 +9,7 @@ import {
   startDemoRun,
 } from "./mock";
 import type {
+  ClaudeInstallStatus,
   DiscoveredSession,
   Message,
   PermissionDecision,
@@ -23,7 +24,7 @@ import type {
 } from "./types";
 import type { SessionActivity } from "./sync";
 
-export const APP_VERSION = "1.0.18";
+export const APP_VERSION = "1.0.19";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -150,6 +151,20 @@ export const api = {
   claudeVersion: async (settings: Settings): Promise<string> => {
     if (!IS_TAURI) return "demo · 2.1.312";
     return invoke<string>("claude_version", { settings });
+  },
+
+  /** Claude Code kurulumunun son durumu (aşama, mesaj, günlük yolu). */
+  claudeInstallStatus: async (settings: Settings): Promise<ClaudeInstallStatus> => {
+    if (!IS_TAURI) {
+      return { installed: true, phase: "ok", message: "", updatedAt: 0, logPath: "" };
+    }
+    return invoke<ClaudeInstallStatus>("claude_install_status", { settings });
+  },
+
+  /** Claude Code yoksa sessizce kurar; kuruluysa dokunmaz. */
+  ensureClaude: async (settings: Settings): Promise<string> => {
+    if (!IS_TAURI) return "demo";
+    return invoke<string>("ensure_claude", { settings });
   },
 
   openTerminal: async (cwd: string, sessionId: string, settings: Settings): Promise<void> => {

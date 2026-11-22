@@ -16,6 +16,7 @@ import type {
   AgentRole,
   BoardPage,
   CompanyRun,
+  ClaudeInstallStatus,
   PageTheme,
   DiscoveredSession,
   PermissionDecision,
@@ -184,6 +185,12 @@ export default function App() {
   const [discovered, setDiscovered] = useState<DiscoveredSession[]>([]);
   const [discoverLoading, setDiscoverLoading] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: "info" | "error" } | null>(null);
+  /**
+   * Claude Code kurulum durumu. Kurulum arka planda ve sessizce çalışır; bu
+   * durum yalnızca ilerlemeyi/başarısızlığı görünür kılmak içindir.
+   */
+  const [claudeStatus, setClaudeStatus] = useState<ClaudeInstallStatus | null>(null);
+  const [claudeRetrying, setClaudeRetrying] = useState(false);
 
   // Görünür pano alanını ölç: tuval en az bu kadar olmalı, fazlası kaydırma yaratır.
   useEffect(() => {
@@ -226,6 +233,55 @@ export default function App() {
     // Hata bildirimleri biraz daha uzun kalsın ki okunabilsin.
     toastTimer.current = window.setTimeout(() => setToast(null), tone === "error" ? 6000 : 3600);
   }, []);
+
+  /**
+   * Claude Code kurulumunun durumunu okur.
+   *
+   * Kurulum uygulama açılışında arka planda başlar; bu yoklama sayesinde
+   * kullanıcı "kuruluyor" ve "başarısız" durumlarını görebilir. Kurulum
+   * sürerken 4 saniyede bir, bittiğinde durur.
+   */
+  const refreshClaudeStatus = useCallback(async (settings?: Settings) => {
+    const current = settings ?? stateRef.current?.settings;
+    if (!current) return;
+    try {
+      const status = await api.claudeInstallStatus(current);
+      setClaudeStatus(status);
+    } catch (err) {
+      console.warn("claude durumu", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!booted) return;
+    void refreshClaudeStatus();
+  }, [booted, refreshClaudeStatus]);
+
+  // Yalnızca kurulum sürerken yokla; bittiğinde/başarısız olduğunda dur.
+  useEffect(() => {
+    if (!booted || claudeStatus?.phase !== "installing") return;
+    const timer = window.setInterval(() => {
+      void refreshClaudeStatus();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [booted, claudeStatus?.phase, refreshClaudeStatus]);
+
+  /** Kurulum başarısız olduğunda kullanıcı isteğiyle yeniden dener. */
+  const retryClaudeInstall = useCallback(async () => {
+    const settings = stateRef.current?.settings;
+    if (!settings || claudeRetrying) return;
+    setClaudeRetrying(true);
+    try {
+      const message = await api.ensureClaude(settings);
+      showToast(message);
+      await refreshClaudeStatus(settings);
+    } catch (err) {
+      showToast(`Claude Code kurulamadı: ${String(err)}`, "error");
+      await refreshClaudeStatus(settings);
+    } finally {
+      setClaudeRetrying(false);
+    }
+  }, [claudeRetrying, refreshClaudeStatus, showToast]);
 
   /** GitHub'dan güncelleme var mı diye bakar; butonun yeşil dönmesini yönetir. */
   const checkForUpdate = useCallback(
@@ -2396,6 +2452,30 @@ export default function App() {
           releases={releaseNotes.releases}
           onClose={dismissReleaseNotes}
         />
+      ) : null}
+
+      {claudeStatus && !claudeStatus.installed && claudeStatus.phase === "installing" ? (
+        <div className="claude-banner info">
+          <span className="spinner" aria-hidden />
+          <span>
+            Claude Code kuruluyor… İlk seferde indirme birkaç dakika sürebilir.
+            Uygulamayı kapatmanız gerekmez.
+          </span>
+        </div>
+      ) : null}
+
+      {claudeStatus && !claudeStatus.installed && claudeStatus.phase === "error" ? (
+        <div className="claude-banner error">
+          <span>Claude Code kurulamadı. Ayrıntı: {claudeStatus.logPath || "install.log"}</span>
+          <button
+            className="secondary-btn"
+            type="button"
+            onClick={retryClaudeInstall}
+            disabled={claudeRetrying}
+          >
+            {claudeRetrying ? "Kuruluyor…" : "Yeniden dene"}
+          </button>
+        </div>
       ) : null}
 
       {toast ? <div className={`toast ${toast.tone}`}>{toast.text}</div> : null}

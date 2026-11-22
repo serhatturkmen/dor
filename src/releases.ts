@@ -21,6 +21,21 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.19",
+    title: "Kurulum görünürlüğü ve ilk oturum onayları",
+    date: "Kasım 2026",
+    highlights: [
+      "Claude Code kurulumu artık görünür: uygulama açılırken üstte “kuruluyor” bandı çıkıyor, bittiğinde kayboluyor. İndirme sürerken uygulamayı kapatmanız gerekmez.",
+      "Kurulum başarısız olursa neden olduğu anlaşılıyor: bant hata durumunu ve günlük yolunu gösteriyor, “Yeniden dene” düğmesiyle tek tıkla tekrar denenebiliyor.",
+      "Ayarlar → Genel → Claude Code bölümüne “Kur / Onar” düğmesi eklendi; kurulumu beklemeden elle tetikleyebilirsiniz.",
+      "İlk oturumda Claude Code’un karşılama ve “bu klasöre güven” onayları artık Terminal sekmesine gitmeden otomatik tamamlanıyor.",
+    ],
+    notes: [
+      "Güven onayı yalnızca DOR’da açıkça seçtiğiniz çalışma klasörü için yazılır; genel izin modeli gevşetilmez ve izin atlama (bypass) açılmaz.",
+      "Kurulum günlüğü: Windows’ta %APPDATA%\\dot-orkestraci\\install.log, Linux’ta ~/.config/dot-orkestraci/install.log.",
+    ],
+  },
+  {
     version: "1.0.18",
     title: "Windows desteği ve Claude Code otomatik kurulumu",
     date: "Kasım 2026",

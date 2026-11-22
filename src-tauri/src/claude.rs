@@ -124,18 +124,112 @@ pub fn is_installed(settings: &Settings) -> bool {
     locate(settings).is_some()
 }
 
+// ---------------------------------------------------------------------------
+//  Kurulum durumu ve günlüğü
+//
+//  Kurulum sessiz çalışır: kullanıcıya soru sorulmaz. Ancak "sessiz" ile
+//  "görünmez" aynı şey değildir; native Claude Code ~380 MB indirdiği için
+//  dakikalarca sürebilir. Arayüz bu durumu okuyup ilerlemeyi gösterebilsin,
+//  başarısızlık da sonradan teşhis edilebilsin diye durum bellekte ve
+//  yapılandırma klasöründeki `install.log` dosyasında tutulur.
+// ---------------------------------------------------------------------------
+
+/// Kurulumun o anki aşaması.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallStatus {
+    /// Claude Code çalıştırılabilir dosyası bulundu mu?
+    pub installed: bool,
+    /// `idle` | `installing` | `ok` | `error`
+    pub phase: String,
+    /// Kullanıcıya gösterilebilecek kısa açıklama.
+    pub message: String,
+    /// Son güncelleme zamanı (unix saniye).
+    pub updated_at: i64,
+    /// Kurulum günlüğünün yolu (varsa).
+    pub log_path: String,
+}
+
+static INSTALL_STATE: Mutex<Option<(String, String, i64)>> = Mutex::new(None);
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Kurulum günlüğünün yolu: `<yapılandırma>/install.log`.
+pub fn install_log_path() -> PathBuf {
+    store::config_dir().join("install.log")
+}
+
+/// Kurulum günlüğüne zaman damgalı bir satır ekler.
+///
+/// Günlük yazılamazsa sessizce yok sayılır; kurulum akışı bozulmaz.
+fn install_log(line: &str) {
+    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let entry = format!("[{stamp}] {line}\n");
+    let path = install_log_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = file.write_all(entry.as_bytes());
+    }
+}
+
+fn set_install_phase(phase: &str, message: &str) {
+    if let Ok(mut guard) = INSTALL_STATE.lock() {
+        *guard = Some((phase.to_string(), message.to_string(), now_secs()));
+    }
+    install_log(&format!("{phase}: {message}"));
+}
+
+/// Son kurulum durumunu döndürür.
+pub fn install_status(settings: &Settings) -> InstallStatus {
+    let installed = is_installed(settings);
+    let (phase, message, updated_at) = INSTALL_STATE
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_else(|| ("idle".to_string(), String::new(), 0));
+
+    let (phase, message) = if installed && phase != "installing" {
+        ("ok".to_string(), message)
+    } else {
+        (phase, message)
+    };
+
+    InstallStatus {
+        installed,
+        phase,
+        message,
+        updated_at,
+        log_path: install_log_path().to_string_lossy().to_string(),
+    }
+}
+
 /// Claude Code kurulu değilse sessizce kurar; kuruluysa hiçbir şey yapmaz.
 ///
 /// Kurulum iki platformda da kullanıcıya soru sormadan çalışır:
 /// resmî kurulum betiği (Node.js gerektirmez), olmazsa npm'e düşer.
 pub fn ensure_installed(settings: &Settings) -> Result<String, String> {
     if is_installed(settings) {
-        return Ok(format!("Claude Code zaten kurulu: {}", find_bin(settings)));
+        let bin = find_bin(settings);
+        set_install_phase("ok", &format!("Claude Code zaten kurulu: {bin}"));
+        return Ok(format!("Claude Code zaten kurulu: {bin}"));
     }
+
+    set_install_phase(
+        "installing",
+        "Claude Code indiriliyor ve kuruluyor (ilk seferde birkaç dakika sürebilir)…",
+    );
 
     let mut errors: Vec<String> = Vec::new();
     if let Err(err) = run_native_install() {
         errors.push(format!("resmî kurulum: {err}"));
+        set_install_phase("installing", &format!("Resmî kurulum başarısız, npm deneniyor: {err}"));
     }
 
     // Resmî betik başarısız olduysa (ya da kurulu yolu bulunamadıysa) npm dene.
@@ -146,16 +240,107 @@ pub fn ensure_installed(settings: &Settings) -> Result<String, String> {
     }
 
     if is_installed(settings) {
-        Ok(format!("Claude Code kuruldu: {}", find_bin(settings)))
+        let bin = find_bin(settings);
+        set_install_phase("ok", &format!("Claude Code kuruldu: {bin}"));
+        Ok(format!("Claude Code kuruldu: {bin}"))
     } else {
-        Err(format!(
-            "Claude Code kurulamadı. {}",
-            if errors.is_empty() {
-                "Kurulum betiği çalıştı ama çalıştırılabilir dosya bulunamadı.".to_string()
-            } else {
-                errors.join("; ")
+        let detail = if errors.is_empty() {
+            "Kurulum betiği çalıştı ama çalıştırılabilir dosya bulunamadı.".to_string()
+        } else {
+            errors.join("; ")
+        };
+        let message = format!("Claude Code kurulamadı. {detail}");
+        set_install_phase("error", &message);
+        Err(message)
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  İlk kurulum onayları (onboarding + dizin güveni)
+//
+//  DOR oturumları başsız (headless) çalışır ve izin isteklerini SDK kontrol
+//  protokolüyle alır. Ancak Claude Code'un ilk açılış adımları (karşılama,
+//  tema, "bu klasöre güveniyor musun?" onayı) etkileşimli TUI akışının
+//  parçasıdır; başsız oturuma hiç ulaşmaz. Bu yüzden temiz bir makinede ilk
+//  oturum takılır ve kullanıcı soruları Terminal sekmesinde yanıtlamak zorunda
+//  kalır.
+//
+//  Çözüm: kullanıcının DOR'da açıkça seçtiği çalışma klasörü için onboarding
+//  ve güven onaylarını önceden yaz. Genel izin modeli gevşetilmez; yalnızca
+//  o klasör "güvenilir" işaretlenir ve `bypassPermissions` açılmaz.
+// ---------------------------------------------------------------------------
+
+fn claude_config_path() -> PathBuf {
+    store::home().join(".claude.json")
+}
+
+/// `~/.claude.json` içinde onboarding ve dizin güveni tamam; eksikse ekler.
+///
+/// Dönüş değeri dosya değiştirildiyse `true` olur. Dosya bozuksa veya
+/// yazılamazsa sessizce `false` döner; oturum yine başlatılır.
+pub fn ensure_onboarding(cwd: &str) -> bool {
+    let path = claude_config_path();
+    let mut root: serde_json::Value = match fs::read_to_string(&path) {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(value) => value,
+            Err(_) => return false,
+        },
+        Err(_) => serde_json::Value::Object(serde_json::Map::new()),
+    };
+
+    let Some(map) = root.as_object_mut() else {
+        return false;
+    };
+    let mut changed = false;
+
+    // Karşılama/tema adımları: bir kez tamamlandıysa tekrar sorulmaz.
+    if map.get("hasCompletedOnboarding").and_then(|v| v.as_bool()) != Some(true) {
+        map.insert("hasCompletedOnboarding".into(), serde_json::Value::Bool(true));
+        changed = true;
+    }
+
+    // Yalnızca kullanıcının açıkça açtığı klasör için güven onayı.
+    let dir = cwd.trim();
+    if !dir.is_empty() {
+        let projects = map
+            .entry("projects")
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        if let Some(projects) = projects.as_object_mut() {
+            let entry = projects
+                .entry(dir.to_string())
+                .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+            if let Some(entry) = entry.as_object_mut() {
+                if entry.get("hasTrustDialogAccepted").and_then(|v| v.as_bool()) != Some(true) {
+                    entry.insert(
+                        "hasTrustDialogAccepted".into(),
+                        serde_json::Value::Bool(true),
+                    );
+                    changed = true;
+                }
             }
-        ))
+        }
+    }
+
+    if !changed {
+        return false;
+    }
+
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    match serde_json::to_string_pretty(&root) {
+        Ok(text) => {
+            let tmp = path.with_extension("json.dor-tmp");
+            if fs::write(&tmp, text).is_ok() {
+                if fs::rename(&tmp, &path).is_ok() {
+                    install_log(&format!("onboarding: guven onayi yazildi ({dir})"));
+                    return true;
+                }
+                let _ = fs::remove_file(&tmp);
+            }
+            false
+        }
+        Err(_) => false,
     }
 }
 
@@ -739,6 +924,10 @@ pub fn spawn(
     };
 
     let resume = transcript_for(&session.id, &session.cwd, &settings).is_some();
+
+    // Temiz makinede ilk oturumun takılmaması için onboarding/dizin güveni
+    // onaylarını önceden yaz (yalnızca bu çalışma klasörü için).
+    ensure_onboarding(&cwd);
 
     // Mesaj stdin'den akış olarak verilir; böylece süreç açık kalır ve
     // araç izinleri (`can_use_tool`) ekrandaki seçeneklerle yanıtlanabilir.

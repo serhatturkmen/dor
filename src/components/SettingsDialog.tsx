@@ -71,6 +71,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
   });
   const [tab, setTab] = useState<Tab>("general");
   const [probe, setProbe] = useState("");
+  const [installing, setInstalling] = useState(false);
   const [resolved, setResolved] = useState("");
   const [envText, setEnvText] = useState(() => JSON.stringify(settings.envExtra || {}, null, 2));
   const [envError, setEnvError] = useState("");
@@ -220,6 +221,21 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     }
   };
 
+  /** Claude Code eksikse sessiz kurulumu elle tetikler. */
+  const installClaude = async () => {
+    setInstalling(true);
+    setProbe("kuruluyor… ilk seferde birkaç dakika sürebilir.");
+    try {
+      const message = await api.ensureClaude(draft);
+      setProbe(message);
+      setResolved(await api.resolveClaude(draft));
+    } catch (err) {
+      setProbe(`kurulamadı: ${String(err)}`);
+    } finally {
+      setInstalling(false);
+    }
+  };
+
   return (
     <Modal
       title="Ayarlar"
@@ -267,6 +283,14 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     />
                     <button className="secondary-btn" onClick={testClaude} type="button">
                       Sına
+                    </button>
+                    <button
+                      className="secondary-btn"
+                      onClick={installClaude}
+                      type="button"
+                      disabled={installing}
+                    >
+                      {installing ? "Kuruluyor…" : "Kur / Onar"}
                     </button>
                   </div>
                   <span className="field-hint">{probe || resolved || "Otomatik bulunur; gerekirse tam yolu yaz."}</span>
