@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::platform;
 use crate::store;
 
 /// Fikir metninden dosya sistemi için güvenli bir kısa ad üretir.
@@ -97,7 +98,20 @@ pub fn prepare(base: &str, idea: &str) -> Result<String, String> {
     // Her görev sonunda commit atılabilmesi için çalışma klasörünü hazırla.
     init_git(&dir);
 
-    Ok(dir.to_string_lossy().to_string())
+    Ok(path_text(&dir))
+}
+
+/// Windows'ta `canonicalize` yolun başına `\\?\` ekler. Claude Code ve diğer
+/// araçlar bu öneki beklemediği için gösterirken kaldırılır.
+fn path_text(path: &Path) -> String {
+    let text = path.to_string_lossy().to_string();
+    #[cfg(windows)]
+    {
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return rest.to_string();
+        }
+    }
+    text
 }
 
 /// Klasör bir git deposu değilse başlatır ve ilk commit'i atar.
@@ -107,10 +121,10 @@ pub fn init_git(dir: &Path) {
         return;
     }
     let run = |args: &[&str]| {
-        Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .output()
+        let mut cmd = Command::new("git");
+        cmd.args(args).current_dir(dir);
+        platform::hide_console(&mut cmd);
+        cmd.output()
             .map(|out| out.status.success())
             .unwrap_or(false)
     };
@@ -188,7 +202,10 @@ mod tests {
         let dir = prepare(&root.to_string_lossy(), "Test fikri").expect("workspace");
         let path = PathBuf::from(&dir);
         // Seçilen klasör doğrudan kullanılır; içine alt klasör açılmaz.
-        assert_eq!(path, fs::canonicalize(&root).unwrap());
+        assert_eq!(
+            fs::canonicalize(&path).unwrap(),
+            fs::canonicalize(&root).unwrap()
+        );
         assert!(path.join("docs").is_dir());
         assert!(path.join("docs/agents").is_dir());
         let idea = fs::read_to_string(path.join("IDEA.md")).expect("idea");

@@ -21,6 +21,20 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.18",
+    title: "Windows desteği ve Claude Code otomatik kurulumu",
+    date: "Kasım 2026",
+    highlights: [
+      "Uygulama artık Windows'ta da çalışıyor: NSIS kurulum paketi, Windows'a özgü yollar ve terminal/komut çalıştırma desteği eklendi.",
+      "Claude Code kurulu değilse uygulama ilk açılışta onu sessizce kurar; kuruluysa hiçbir şey yapmaz. Kullanıcıya soru sorulmaz ve giriş ekranı gösterilmez.",
+      "Güncellemeler platforma uygun paketle geliyor: Linux'ta .deb, Windows'ta sessiz kurulum yapan -setup.exe.",
+    ],
+    notes: [
+      "Güncelleme öncesi ayarlar ve kartlar otomatik yedeklenir; kurulumdan sonra veriler korunur.",
+      "Uygulama verileri kurulum klasöründe değil, kullanıcı yapılandırma klasöründe tutulur.",
+    ],
+  },
+  {
     version: "1.0.17",
     title: "Kart durumları gerçek Claude oturumuyla eşitleniyor",
     date: "Kasım 2026",

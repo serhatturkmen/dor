@@ -1,6 +1,6 @@
 # Dot Orkestraci Robot
 
-Claude Code oturumlarını taşınabilir/boyutlandırılabilir kartlar hâlinde yöneten Linux masaüstü uygulaması.
+Dot Orkestraci Robot
 
 ![Teknoloji](https://img.shields.io/badge/Tauri-2-24C8DB) ![React](https://img.shields.io/badge/React-19-61DAFB) ![Rust](https://img.shields.io/badge/Rust-stable-000000)
 
@@ -64,7 +64,7 @@ Kaldırmak için:
 sudo apt remove dot-orkestraci-robot
 ```
 
-Kartlar ve ayarlar `~/.config/dot-orkestraci/` altında kalır; tamamen temizlemek için bu klasörü de sil.
+Kartlar ve ayarlar `~\.config\dot-orkestraci\` altında (Windows: `%APPDATA%\dot-orkestraci`) kalır; tamamen temizlemek için bu klasörü de sil.
 
 ### Kaynaktan çalıştırma
 
@@ -139,11 +139,25 @@ Ayarlar → **Genel** → *Çalıştırılabilir dosya yolu* alanına bu betiği
 
 ```bash
 npm run build          # ön yüzü derle
-npm run app:build      # .deb üretir (src-tauri/target/release/bundle/deb)
+npm run app:build      # .deb (Linux) veya NSIS .exe (Windows) üretir
 npm run icons          # assets/logo.svg'den uygulama simgelerini yeniden üret
 ```
 
 AppImage da istersen `src-tauri/tauri.conf.json` içindeki `bundle.targets` alanına `"appimage"` ekle.
+
+### Windows derleme / paketleme
+
+Windows'ta NSIS kurulum paketi (`*.exe`) oluşturmak için:
+
+```powershell
+# NSIS yükü (sadece CI/release ortamında)
+choco install nsis --yes
+
+# Tauri NSIS derleme
+npm run tauri:build
+```
+
+Oluşan kurulum dosyaları: `src-tauri/target/release/bundle/nsis/*.exe`
 
 ## Nasıl çalışıyor?
 
@@ -249,7 +263,7 @@ Sağlayıcı **Evren LLM** ise (`ANTHROPIC_BASE_URL` evren sunucusunu gösteriyo
 
 | Ne | Yer |
 |---|---|
-| Uygulama durumu (kartlar, ayarlar) | `~/.config/dot-orkestraci/state.json` |
+| Uygulama durumu (kartlar, ayarlar) | `~\.config\dot-orkestraci\state.json` (Windows: `%APPDATA%\dot-orkestraci\state.json`) |
 | Claude transkriptleri | `~/.claude/projects/` |
 | Ortam değişkeni ile geçersiz kılma | `DOT_ORKESTRACI_CONFIG`, `DOT_CLAUDE_PROJECTS_DIR`, `CLAUDE_BIN` |
 

@@ -2,6 +2,7 @@ mod claude;
 mod commands;
 mod company;
 mod model;
+mod platform;
 mod speech;
 mod store;
 mod update;
@@ -51,6 +52,15 @@ pub fn run() {
         })
         .setup(|_app| {
             let _ = std::fs::create_dir_all(store::config_dir());
+            // Yarıda kalan bir güncelleme/kurulum durum dosyasını silmişse
+            // ayarları ve kartları son yedekten geri getir.
+            store::restore_backup_if_missing();
+            // Claude Code yoksa ilk açılışta sessizce kur. Bu iş arka planda
+            // yürür; kullanıcıya soru sorulmaz ve arayüz beklemez.
+            std::thread::spawn(|| {
+                let settings = store::load().settings;
+                let _ = claude::ensure_installed(&settings);
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -65,6 +75,8 @@ pub fn run() {
             commands::discover_sessions,
             commands::usage_snapshot,
             commands::resolve_claude,
+            commands::claude_installed,
+            commands::ensure_claude,
             commands::claude_version,
             commands::open_terminal,
             commands::delete_session_transcript,

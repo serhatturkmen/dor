@@ -26,7 +26,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, platform } from "node:os";
 import { join } from "node:path";
 
 import { notesFor, root } from "./release-notes.mjs";
@@ -85,18 +85,33 @@ function repoSlug() {
   return match ? `${match[1]}/${match[2]}` : "";
 }
 
-function findDeb(version) {
-  const dir = join(root, "src-tauri/target/release/bundle/deb");
-  if (!existsSync(dir)) return "";
-  const candidates = readdirSync(dir)
-    .filter((name) => name.endsWith(".deb") && name.includes(`_${version}_`))
-    .map((name) => join(dir, name))
-    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-  return candidates[0] || "";
+function findBundle(version) {
+  const isWin = platform() === "win32";
+  const base = join(root, "src-tauri/target/release/bundle");
+  if (isWin) {
+    const dir = join(base, "nsis");
+    if (!existsSync(dir)) return "";
+    const candidates = readdirSync(dir)
+      .filter((name) => name.endsWith(".exe") && name.includes(`_${version}_`))
+      .map((name) => join(dir, name))
+      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+    return candidates[0] || "";
+  } else {
+    const dir = join(base, "deb");
+    if (!existsSync(dir)) return "";
+    const candidates = readdirSync(dir)
+      .filter((name) => name.endsWith(".deb") && name.includes(`_${version}_`))
+      .map((name) => join(dir, name))
+      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+    return candidates[0] || "";
+  }
 }
 
 function settingsToken() {
-  const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
+  const isWin = platform() === "win32";
+  const base = isWin
+    ? process.env.APPDATA || join(homedir(), "AppData", "Roaming")
+    : process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
   const path = join(base, "dot-orkestraci", "state.json");
   try {
     return JSON.parse(readFileSync(path, "utf8")).settings?.updateGitToken || "";

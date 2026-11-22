@@ -648,14 +648,14 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       patch("updateMode", event.target.value as Settings["updateMode"])
                     }
                   >
-                    <option value="release">GitHub Releases — .deb indir (önerilen)</option>
+                    <option value="release">GitHub Releases — platform paketi indir (önerilen)</option>
                     <option value="git">Git deposu — çek ve derle</option>
                     <option value="off">Kapalı</option>
                   </select>
                   <span className="field-hint">
-                    Release modunda yayınlanan .deb paketi indirilip kurulur; yerel git klonu,
-                    Rust veya npm gerekmez.
-                  </span>
+                      Release modunda yayındaki platform paketi indirilip kurulur;
+                      Windows'ta NSIS `*.exe`, Linux'ta `.deb` paketi.
+                    </span>
                 </label>
                 <div className="switch-row">
                   <div>
@@ -828,11 +828,11 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                 </div>
                 <div className="about-row">
                   <span>Durum dosyası</span>
-                  <span className="mono">~/.config/dot-orkestraci/state.json</span>
+                  <span className="mono">~\.config\dot-orkestraci\state.json</span>
                 </div>
                 <div className="about-row">
                   <span>Claude transkriptleri</span>
-                  <span className="mono">{draft.projectsDir || "~/.claude/projects"}</span>
+                  <span className="mono">{draft.projectsDir || "~\.claude\projects"}</span>
                 </div>
               </div>
               <button className="secondary-btn" onClick={testClaude} type="button">

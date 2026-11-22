@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -14,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::model::{
     DiscoveredSession, Message, Session, SessionActivity, Settings, TerminalResult, ToolRef,
 };
+use crate::platform;
 use crate::store;
 use crate::{AppState, PendingPermission, Runner, Runners, TerminalRuns};
 
@@ -24,6 +26,26 @@ pub fn encode_cwd(cwd: &str) -> String {
     cwd.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect()
+}
+
+/// Claude Code'un klasör adından çalışma dizinini geri üretir.
+///
+/// Windows'ta `C--Users-NST-proje` biçimindeki adlar `C:\Users\NST\proje`
+/// olarak çözülür; diğer platformlarda eski `/…/…` davranışı korunur.
+fn decode_cwd(encoded: &str) -> String {
+    #[cfg(windows)]
+    {
+        let mut chars = encoded.chars();
+        if let (Some(drive), Some('-')) = (chars.next(), chars.next()) {
+            if drive.is_ascii_alphabetic() {
+                let rest: String = chars
+                    .map(|ch| if ch == '-' { '\\' } else { ch })
+                    .collect();
+                return format!("{drive}:{rest}");
+            }
+        }
+    }
+    format!("/{}", encoded.trim_start_matches('-').replace('-', "/"))
 }
 
 pub fn projects_dir(settings: &Settings) -> PathBuf {
@@ -39,42 +61,157 @@ pub fn projects_dir(settings: &Settings) -> PathBuf {
 }
 
 pub fn find_bin(settings: &Settings) -> String {
+    locate(settings).unwrap_or_else(|| "claude".to_string())
+}
+
+/// Claude Code çalıştırılabilir dosyasını arar; bulamazsa `None` döner.
+///
+/// Sıra: ayarlardaki açık yol → `CLAUDE_BIN` → bilinen kurulum konumları →
+/// `PATH` (Windows'ta `PATHEXT` uzantılarıyla, ör. npm'in `claude.cmd`'si).
+fn locate(settings: &Settings) -> Option<String> {
     let explicit = settings.claude_bin.trim();
     if !explicit.is_empty() {
         let p = store::expand(explicit);
-        if p.exists() {
-            return p.to_string_lossy().to_string();
+        if p.is_file() {
+            return Some(p.to_string_lossy().to_string());
         }
     }
     if let Ok(env_bin) = std::env::var("CLAUDE_BIN") {
         let p = store::expand(&env_bin);
-        if p.exists() {
-            return p.to_string_lossy().to_string();
+        if p.is_file() {
+            return Some(p.to_string_lossy().to_string());
         }
     }
-    let candidates = [
+    let mut candidates: Vec<PathBuf> = vec![
         store::home().join(".local/bin/claude"),
         store::home().join(".claude/local/claude"),
-        PathBuf::from("/usr/local/bin/claude"),
-        PathBuf::from("/usr/bin/claude"),
     ];
-    for c in candidates {
-        if c.exists() {
-            return c.to_string_lossy().to_string();
+    #[cfg(windows)]
+    {
+        // Claude Code Windows'ta ya yerel bir .exe (resmî kurulum) ya da
+        // npm'in ürettiği claude.cmd sarmalayıcısı olarak kurulur.
+        candidates.push(store::home().join(".local/bin/claude.exe"));
+        candidates.push(store::home().join(".local/bin/claude.cmd"));
+        candidates.push(store::home().join(".claude/local/claude.exe"));
+        candidates.push(store::home().join(".claude/local/claude.cmd"));
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            if !appdata.trim().is_empty() {
+                candidates.push(PathBuf::from(&appdata).join("npm/claude.cmd"));
+            }
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            if !local.trim().is_empty() {
+                candidates.push(PathBuf::from(&local).join("Programs/claude/claude.exe"));
+                candidates.push(PathBuf::from(&local).join("Programs/Claude/claude.exe"));
+            }
         }
     }
-    which("claude").unwrap_or_else(|| "claude".to_string())
+    #[cfg(unix)]
+    {
+        candidates.push(PathBuf::from("/usr/local/bin/claude"));
+        candidates.push(PathBuf::from("/usr/bin/claude"));
+    }
+    for c in candidates {
+        if c.is_file() {
+            return Some(c.to_string_lossy().to_string());
+        }
+    }
+    platform::which("claude")
 }
 
-fn which(name: &str) -> Option<String> {
-    let path = std::env::var("PATH").ok()?;
-    for dir in path.split(':') {
-        let candidate = Path::new(dir).join(name);
-        if candidate.is_file() {
-            return Some(candidate.to_string_lossy().to_string());
+/// Claude Code bu makinede kullanılabilir mi?
+pub fn is_installed(settings: &Settings) -> bool {
+    locate(settings).is_some()
+}
+
+/// Claude Code kurulu değilse sessizce kurar; kuruluysa hiçbir şey yapmaz.
+///
+/// Kurulum iki platformda da kullanıcıya soru sormadan çalışır:
+/// resmî kurulum betiği (Node.js gerektirmez), olmazsa npm'e düşer.
+pub fn ensure_installed(settings: &Settings) -> Result<String, String> {
+    if is_installed(settings) {
+        return Ok(format!("Claude Code zaten kurulu: {}", find_bin(settings)));
+    }
+
+    let mut errors: Vec<String> = Vec::new();
+    if let Err(err) = run_native_install() {
+        errors.push(format!("resmî kurulum: {err}"));
+    }
+
+    // Resmî betik başarısız olduysa (ya da kurulu yolu bulunamadıysa) npm dene.
+    if !is_installed(settings) {
+        if let Err(err) = run_npm_install() {
+            errors.push(format!("npm kurulumu: {err}"));
         }
     }
-    None
+
+    if is_installed(settings) {
+        Ok(format!("Claude Code kuruldu: {}", find_bin(settings)))
+    } else {
+        Err(format!(
+            "Claude Code kurulamadı. {}",
+            if errors.is_empty() {
+                "Kurulum betiği çalıştı ama çalıştırılabilir dosya bulunamadı.".to_string()
+            } else {
+                errors.join("; ")
+            }
+        ))
+    }
+}
+
+/// Bir komutu sessizce çalıştırır ve çıktısını (hata varsa hatayı) döndürür.
+fn run_capture(mut cmd: Command) -> Result<String, String> {
+    platform::hide_console(&mut cmd);
+    cmd.stdin(Stdio::null());
+    let out = cmd
+        .output()
+        .map_err(|err| format!("komut başlatılamadı: {err}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if out.status.success() {
+        Ok(if stdout.is_empty() { stderr } else { stdout })
+    } else if stderr.is_empty() {
+        Err(stdout)
+    } else {
+        Err(stderr)
+    }
+}
+
+#[cfg(windows)]
+fn run_native_install() -> Result<String, String> {
+    let mut cmd = Command::new("powershell");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "$ErrorActionPreference='Stop'; irm 'https://claude.ai/install.ps1' | iex",
+    ]);
+    run_capture(cmd)
+}
+
+#[cfg(not(windows))]
+fn run_native_install() -> Result<String, String> {
+    // Kurulum ağdan indirme yaptığı için makul bir üst sınır koy.
+    let mut cmd = platform::shell_command("timeout 900 curl -fsSL https://claude.ai/install.sh | bash");
+    run_capture(cmd)
+}
+
+/// Son çare: npm varsa resmî paketi global olarak kur.
+fn run_npm_install() -> Result<String, String> {
+    if platform::which("npm").is_none() {
+        return Err("npm bulunamadı".into());
+    }
+    let cmd = platform::command_for(
+        "npm",
+        &[
+            "install".to_string(),
+            "-g".to_string(),
+            "@anthropic-ai/claude-code".to_string(),
+        ],
+    );
+    run_capture(cmd)
 }
 
 pub fn transcript_for(session_id: &str, cwd: &str, settings: &Settings) -> Option<PathBuf> {
@@ -490,7 +627,7 @@ pub fn discover(settings: &Settings) -> Vec<DiscoveredSession> {
 
             if cwd.is_empty() {
                 let encoded = project.file_name().to_string_lossy().to_string();
-                cwd = format!("/{}", encoded.trim_start_matches('-').replace('-', "/"));
+                cwd = decode_cwd(&encoded);
             }
             if last_ts == 0.0 {
                 last_ts = file
@@ -603,25 +740,31 @@ pub fn spawn(
 
     let resume = transcript_for(&session.id, &session.cwd, &settings).is_some();
 
-    let mut cmd = Command::new(&bin);
     // Mesaj stdin'den akış olarak verilir; böylece süreç açık kalır ve
     // araç izinleri (`can_use_tool`) ekrandaki seçeneklerle yanıtlanabilir.
-    cmd.arg("-p")
-        .arg("--input-format")
-        .arg("stream-json")
-        .arg("--output-format")
-        .arg("stream-json")
-        .arg("--verbose")
-        // Kısmi (token token) yanıtlar istenmez: arayüz yalnızca tamamlanmış
-        // sonucu, hataları ve izin sorularını gösterir. Bu, her parçada biriken
-        // metnin tümünün IPC'den geçmesini de önler.
-        .arg("--permission-prompts")
-        .arg("host");
+    // Kısmi (token token) yanıtlar istenmez: arayüz yalnızca tamamlanmış
+    // sonucu, hataları ve izin sorularını gösterir. Bu, her parçada biriken
+    // metnin tümünün IPC'den geçmesini de önler.
+    let mut args: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-prompts",
+        "host",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
 
     if resume {
-        cmd.arg("--resume").arg(&session.id);
+        args.push("--resume".into());
+        args.push(session.id.clone());
     } else {
-        cmd.arg("--session-id").arg(&session.id);
+        args.push("--session-id".into());
+        args.push(session.id.clone());
     }
 
     let model = if settings.ignore_session_model {
@@ -634,7 +777,8 @@ pub fn spawn(
         settings.default_model.trim().to_string()
     };
     if !model.is_empty() {
-        cmd.arg("--model").arg(model);
+        args.push("--model".into());
+        args.push(model);
     }
 
     let mode = if !session.permission_mode.trim().is_empty() {
@@ -643,9 +787,12 @@ pub fn spawn(
         settings.default_permission_mode.trim().to_string()
     };
     if !mode.is_empty() {
-        cmd.arg("--permission-mode").arg(mode);
+        args.push("--permission-mode".into());
+        args.push(mode);
     }
 
+    let mut cmd = platform::command_for(&bin, &args);
+    platform::hide_console(&mut cmd);
     cmd.current_dir(&cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1132,7 +1279,10 @@ fn close_stdin(runner: &Arc<Mutex<Runner>>) {
 //  Yardımcı komutlar
 // ---------------------------------------------------------------------------
 pub fn version(bin: &str) -> String {
-    match Command::new(bin).arg("--version").output() {
+    let mut cmd = platform::command_for(bin, &["--version".to_string()]);
+    platform::hide_console(&mut cmd);
+    cmd.stdin(Stdio::null());
+    match cmd.output() {
         Ok(out) => {
             let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
             if text.is_empty() {
@@ -1156,36 +1306,61 @@ pub fn open_terminal(
     } else {
         store::home().to_string_lossy().to_string()
     };
-    let script = format!(
-        "cd {} && {} --resume {}",
-        shell_quote(&dir),
-        shell_quote(bin),
-        shell_quote(session_id)
-    );
 
-    let terminals: [(&str, Vec<&str>); 7] = [
-        ("x-terminal-emulator", vec!["-e"]),
-        ("gnome-terminal", vec!["--"]),
-        ("konsole", vec!["-e"]),
-        ("xfce4-terminal", vec!["-x"]),
-        ("kitty", vec![]),
-        ("alacritty", vec!["-e"]),
-        ("xterm", vec!["-e"]),
-    ];
-
-    for (term, prefix) in terminals {
-        if which(term).is_none() {
-            continue;
-        }
-        let mut cmd = Command::new(term);
-        cmd.args(&prefix).arg("sh").arg("-lc").arg(&script);
+    #[cfg(windows)]
+    {
+        // Yeni bir konsol penceresinde `cmd /K` açıp oturumu sürdür.
+        let mut cmd = Command::new("cmd");
+        cmd.current_dir(&dir)
+            .arg("/C")
+            .arg("start")
+            .arg("")
+            .arg("cmd")
+            .arg("/K")
+            .arg(bin)
+            .arg("--resume")
+            .arg(session_id);
         // Sağlayıcı değişkenleri terminaldeki Claude Code oturumuna da geçsin.
         apply_env(&mut cmd, env_extra);
-        if cmd.spawn().is_ok() {
-            return Ok(());
-        }
+        return cmd
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("Terminal açılamadı: {err}"));
     }
-    Err("Uygun bir terminal bulunamadı".into())
+
+    #[cfg(not(windows))]
+    {
+        let script = format!(
+            "cd {} && {} --resume {}",
+            shell_quote(&dir),
+            shell_quote(bin),
+            shell_quote(session_id)
+        );
+
+        let terminals: [(&str, Vec<&str>); 7] = [
+            ("x-terminal-emulator", vec!["-e"]),
+            ("gnome-terminal", vec!["--"]),
+            ("konsole", vec!["-e"]),
+            ("xfce4-terminal", vec!["-x"]),
+            ("kitty", vec![]),
+            ("alacritty", vec!["-e"]),
+            ("xterm", vec!["-e"]),
+        ];
+
+        for (term, prefix) in terminals {
+            if platform::which(term).is_none() {
+                continue;
+            }
+            let mut cmd = Command::new(term);
+            cmd.args(&prefix).arg("sh").arg("-lc").arg(&script);
+            // Sağlayıcı değişkenleri terminaldeki Claude Code oturumuna da geçsin.
+            apply_env(&mut cmd, env_extra);
+            if cmd.spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        Err("Uygun bir terminal bulunamadı".into())
+    }
 }
 
 /// Terminal kartından gelen tek seferlik komutu çalıştırır.
@@ -1209,48 +1384,95 @@ pub fn run_terminal(
         };
     }
 
-    let mut cmd = Command::new("timeout");
-    cmd.arg("120")
-        .arg("bash")
-        .arg("-lc")
-        .arg(command)
-        .current_dir(&dir)
-        // Çıktı yakalanacak; aksi hâlde `wait_with_output` boş döner.
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    apply_env(&mut cmd, env_extra);
-    // Kendi süreç grubunda çalışsın; kart silinince grubun tamamı öldürülür.
-    cmd.process_group(0);
+    #[cfg(windows)]
+    {
+        // cmd.exe'nin çıktısı varsayılan olarak sistem kod sayfasındadır;
+        // Türkçe karakterler bozulmasın diye UTF-8'e geçilir.
+        let mut cmd = Command::new("cmd");
+        cmd.arg("/C")
+            .arg(format!("chcp 65001>nul & {command}"))
+            .current_dir(&dir)
+            .stdin(Stdio::null())
+            // Çıktı yakalanacak; aksi hâlde `wait_with_output` boş döner.
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        platform::hide_console(&mut cmd);
+        apply_env(&mut cmd, env_extra);
+        return finish_terminal(terminals, session_id, cmd);
+    }
 
-    let child = match cmd.spawn() {
-        Ok(child) => child,
-        Err(_) => {
-            // `timeout` yoksa doğrudan bash ile dene.
-            let mut fallback = Command::new("bash");
-            fallback
-                .arg("-lc")
-                .arg(command)
-                .current_dir(&dir)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            apply_env(&mut fallback, env_extra);
-            fallback.process_group(0);
-            match fallback.spawn() {
-                Ok(child) => child,
-                Err(err) => {
-                    return TerminalResult {
-                        output: format!("Komut çalıştırılamadı: {err}"),
-                        code: -1,
+    #[cfg(not(windows))]
+    {
+        let mut cmd = Command::new("timeout");
+        cmd.arg("120")
+            .arg("bash")
+            .arg("-lc")
+            .arg(command)
+            .current_dir(&dir)
+            // Çıktı yakalanacak; aksi hâlde `wait_with_output` boş döner.
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        apply_env(&mut cmd, env_extra);
+        // Kendi süreç grubunda çalışsın; kart silinince grubun tamamı öldürülür.
+        cmd.process_group(0);
+
+        let child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(_) => {
+                // `timeout` yoksa doğrudan bash ile dene.
+                let mut fallback = Command::new("bash");
+                fallback
+                    .arg("-lc")
+                    .arg(command)
+                    .current_dir(&dir)
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                apply_env(&mut fallback, env_extra);
+                fallback.process_group(0);
+                match fallback.spawn() {
+                    Ok(child) => child,
+                    Err(err) => {
+                        return TerminalResult {
+                            output: format!("Komut çalıştırılamadı: {err}"),
+                            code: -1,
+                        }
                     }
                 }
             }
+        };
+
+        finish_terminal_child(terminals, session_id, child)
+    }
+}
+
+/// Süreci başlatır, kimliğini kaydeder ve çıktısını bekler.
+fn finish_terminal(terminals: &TerminalRuns, session_id: &str, mut cmd: Command) -> TerminalResult {
+    let child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            return TerminalResult {
+                output: format!("Komut çalıştırılamadı: {err}"),
+                code: -1,
+            }
         }
     };
+    finish_terminal_child(terminals, session_id, child)
+}
 
+fn finish_terminal_child(
+    terminals: &TerminalRuns,
+    session_id: &str,
+    child: std::process::Child,
+) -> TerminalResult {
     let pid = child.id();
     if let Ok(mut map) = terminals.lock() {
         map.insert(session_id.to_string(), pid);
     }
+
+    // Windows'ta `timeout` komutu bu biçimde kullanılamaz; süre sınırını
+    // bekçi iş parçacığı uygular.
+    #[cfg(windows)]
+    start_timeout_watchdog(terminals, session_id, pid, 120);
 
     let output = match child.wait_with_output() {
         Ok(out) => out,
@@ -1285,6 +1507,23 @@ pub fn run_terminal(
     }
 }
 
+#[cfg(windows)]
+fn start_timeout_watchdog(terminals: &TerminalRuns, session_id: &str, pid: u32, secs: u64) {
+    let terminals = terminals.clone();
+    let session_id = session_id.to_string();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(secs));
+        let still_running = terminals
+            .lock()
+            .map(|map| map.get(&session_id) == Some(&pid))
+            .unwrap_or(false);
+        if still_running {
+            signal_process_tree(pid, true);
+        }
+    });
+}
+
+#[cfg(not(windows))]
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
@@ -1309,13 +1548,32 @@ pub fn kill_terminal(terminals: &TerminalRuns, session_id: &str) -> bool {
     let Some(pid) = pid else {
         return false;
     };
-    // Süreç grubuna önce nazikçe, kısa bir beklemeden sonra zorla sinyal ver.
-    signal_group(pid, "-TERM");
-    thread::sleep(Duration::from_millis(150));
-    signal_group(pid, "-KILL");
+    #[cfg(windows)]
+    {
+        signal_process_tree(pid, true);
+    }
+    #[cfg(not(windows))]
+    {
+        // Süreç grubuna önce nazikçe, kısa bir beklemeden sonra zorla sinyal ver.
+        signal_group(pid, "-TERM");
+        thread::sleep(Duration::from_millis(150));
+        signal_group(pid, "-KILL");
+    }
     true
 }
 
+#[cfg(windows)]
+fn signal_process_tree(pid: u32, force: bool) {
+    let mut cmd = Command::new("taskkill");
+    cmd.arg("/PID").arg(pid.to_string()).arg("/T");
+    if force {
+        cmd.arg("/F");
+    }
+    platform::hide_console(&mut cmd);
+    let _ = cmd.status();
+}
+
+#[cfg(not(windows))]
 fn signal_group(pid: u32, signal: &str) {
     // Negatif pid, `process_group(0)` ile oluşturulan grubun tamamını hedefler.
     let _ = Command::new("kill")
@@ -1407,6 +1665,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn terminal_run_captures_output_and_code() {
         let env = BTreeMap::new();
         let terminals = empty_terminals();
@@ -1425,6 +1684,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn kill_terminal_stops_running_command() {
         let env = BTreeMap::new();
         let terminals = empty_terminals();
@@ -1597,6 +1857,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn env_extra_provider_variables_are_forwarded() {
         let mut cmd = Command::new("true");
         let mut env = BTreeMap::new();
@@ -1690,6 +1951,7 @@ struct ExternalProcess {
 /// `/proc` üzerinden verilen oturum kimlikleriyle ilişkili `claude`
 /// süreçlerini bulur. Terminalde sürdürülen oturumlar dor'un kendi süreç
 /// kaydında olmadığı için ayrıca taranır.
+#[cfg(not(windows))]
 fn external_processes(ids: &HashSet<String>) -> HashMap<String, ExternalProcess> {
     let mut found: HashMap<String, ExternalProcess> = HashMap::new();
     if ids.is_empty() {
@@ -1729,6 +1991,13 @@ fn external_processes(ids: &HashSet<String>) -> HashMap<String, ExternalProcess>
         }
     }
     found
+}
+
+/// Windows'ta `/proc` bulunmadığı için dış süreç taraması yapılmaz. Kart
+/// durumları yine transkript zamanı ve son kayıt türünden hesaplanır.
+#[cfg(windows)]
+fn external_processes(_ids: &HashSet<String>) -> HashMap<String, ExternalProcess> {
+    HashMap::new()
 }
 
 /// Her oturum için transkript ve dış süreç özetini toplar. Arayüz bunu

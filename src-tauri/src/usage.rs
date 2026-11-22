@@ -305,22 +305,23 @@ fn fetch_evren_quota(base: &str, token: &str) -> Quota {
         escape_curl(token)
     );
 
-    let mut child = match Command::new("curl")
-        .args([
-            "--silent",
-            "--show-error",
-            "--fail-with-body",
-            "--max-time",
-            "8",
-            "--include",
-            "--config",
-            "-",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
+    let mut curl = Command::new("curl");
+    curl.args([
+        "--silent",
+        "--show-error",
+        "--fail-with-body",
+        "--max-time",
+        "8",
+        "--include",
+        "--config",
+        "-",
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    crate::platform::hide_console(&mut curl);
+
+    let mut child = match curl.spawn() {
         Ok(child) => child,
         Err(err) => {
             return Quota {
@@ -539,6 +540,9 @@ fn format_epoch(stamp: u64) -> String {
 }
 
 fn run_usage_command(command: &str) -> String {
+    #[cfg(windows)]
+    let output = crate::platform::shell_command(command).output();
+    #[cfg(not(windows))]
     let output = Command::new("timeout")
         .arg("12")
         .arg("sh")

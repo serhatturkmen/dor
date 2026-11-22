@@ -5,14 +5,22 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use crate::model::Settings;
+use crate::platform;
 use crate::store;
+
+/// Windows'ta kurulum, uygulama kapandıktan sonra çalışacak şekilde
+/// zamanlandığında yeniden başlatmanın iki kez tetiklenmesini engeller.
+#[cfg(windows)]
+static PENDING_INSTALL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 // ---------------------------------------------------------------------------
 //  GitHub tabanlı güncelleme
 //
 //  Varsayılan yol **GitHub Releases**'tır (release modu):
 //    * `api.github.com/repos/<owner/repo>/releases/latest` sorgulanır
-//    * yayındaki `.deb` paketi indirilir ve `pkexec apt-get install` ile kurulur
+//    * yayındaki platform paketi indirilir (Linux'ta `.deb`, Windows'ta
+//      `…-setup.exe`) ve kurulur
 //    * yerel git klonu, Rust ve npm gerekmez; güncelleme saniyeler sürer
 //
 //  İsteğe bağlı **git modu** kaynak ağacından çalışanlar içindir:
@@ -112,6 +120,7 @@ fn normalize_mode(raw: &str) -> String {
     }
 }
 
+#[cfg(not(windows))]
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
@@ -130,6 +139,7 @@ fn run_in(
     for (key, value) in envs {
         cmd.env(key, value);
     }
+    platform::hide_console(&mut cmd);
     let out = cmd
         .output()
         .map_err(|err| format!("{program} çalıştırılamadı: {err}"))?;
@@ -201,6 +211,14 @@ fn repo_dir(settings: &Settings) -> PathBuf {
         auto.push(cwd);
     }
     auto.push(store::home().join(".local/share/dot-orkestraci/repo"));
+    #[cfg(windows)]
+    {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            if !local.trim().is_empty() {
+                auto.push(PathBuf::from(local).join("dot-orkestraci/repo"));
+            }
+        }
+    }
     if let Some(parent) = Path::new(env!("CARGO_MANIFEST_DIR")).parent() {
         auto.push(parent.to_path_buf());
     }
@@ -261,6 +279,27 @@ impl Drop for Askpass {
     }
 }
 
+#[cfg(windows)]
+fn make_askpass() -> Result<(Askpass, PathBuf), String> {
+    let path = std::env::temp_dir().join(format!(
+        "dot-dor-askpass-{}-{}.cmd",
+        std::process::id(),
+        now_ts()
+    ));
+    // Git önce kullanıcı adı, sonra parola sorar. GitHub token'ı parola
+    // olarak verilir; kullanıcı adı sabit kalır.
+    let body = "@echo off\r\n\
+                echo %~1 | findstr /I \"sername\" >nul\r\n\
+                if %errorlevel%==0 (\r\n\
+                \x20 echo x-access-token\r\n\
+                ) else (\r\n\
+                \x20 echo %DOT_DOR_TOKEN%\r\n\
+                )\r\n";
+    fs::write(&path, body).map_err(|err| format!("askpass yazılamadı: {err}"))?;
+    Ok((Askpass(path.clone()), path))
+}
+
+#[cfg(not(windows))]
 fn make_askpass() -> Result<(Askpass, PathBuf), String> {
     let path = std::env::temp_dir().join(format!(
         "dot-dor-askpass-{}-{}.sh",
@@ -269,7 +308,6 @@ fn make_askpass() -> Result<(Askpass, PathBuf), String> {
     ));
     let body = "#!/bin/sh\ncase \"$1\" in\n  *sername*) printf '%s\\n' 'x-access-token' ;;\n  *) printf '%s\\n' \"$DOT_DOR_TOKEN\" ;;\nesac\n";
     fs::write(&path, body).map_err(|err| format!("askpass yazılamadı: {err}"))?;
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o700));
@@ -329,6 +367,7 @@ fn fetch_branch(dir: &Path, settings: &Settings, branch: &str) -> Result<(), Str
             .env("LC_ALL", "C")
             .env("LANG", "C")
             .env("DOT_DOR_TOKEN", token);
+        platform::hide_console(&mut cmd);
         let out = cmd
             .output()
             .map_err(|err| format!("git çalıştırılamadı: {err}"))?;
@@ -525,11 +564,13 @@ fn http_error(stderr: &str) -> String {
 
 fn curl_text(url: &str, token: &str, accept: &str) -> Result<String, String> {
     let config = curl_config(token, accept)?;
-    let out = Command::new("curl")
-        .args(["--fail", "--silent", "--show-error", "--location", "--max-time", "60"])
+    let mut cmd = Command::new("curl");
+    cmd.args(["--fail", "--silent", "--show-error", "--location", "--max-time", "60"])
         .arg("--config")
         .arg(&config.0)
-        .arg(url)
+        .arg(url);
+    platform::hide_console(&mut cmd);
+    let out = cmd
         .output()
         .map_err(|err| format!("curl çalıştırılamadı: {err}"))?;
     if !out.status.success() {
@@ -540,20 +581,22 @@ fn curl_text(url: &str, token: &str, accept: &str) -> Result<String, String> {
 
 fn curl_download(url: &str, token: &str, dest: &Path) -> Result<(), String> {
     let config = curl_config(token, "application/octet-stream")?;
-    let out = Command::new("curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--max-time",
-            "900",
-            "--output",
-        ])
-        .arg(dest)
-        .arg("--config")
-        .arg(&config.0)
-        .arg(url)
+    let mut cmd = Command::new("curl");
+    cmd.args([
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--max-time",
+        "900",
+        "--output",
+    ])
+    .arg(dest)
+    .arg("--config")
+    .arg(&config.0)
+    .arg(url);
+    platform::hide_console(&mut cmd);
+    let out = cmd
         .output()
         .map_err(|err| format!("curl çalıştırılamadı: {err}"))?;
     if !out.status.success() {
@@ -628,6 +671,42 @@ fn parse_releases(text: &str) -> Result<Vec<ReleaseInfo>, String> {
         .collect())
 }
 
+/// Platformun yayın paketi uzantısı: Linux'ta `.deb`, Windows'ta NSIS
+/// kurulum dosyası (`…-setup.exe`).
+fn bundle_suffix() -> &'static str {
+    if cfg!(windows) {
+        "-setup.exe"
+    } else {
+        ".deb"
+    }
+}
+
+fn bundle_label() -> &'static str {
+    if cfg!(windows) {
+        "Windows kurulum paketi"
+    } else {
+        ".deb paketi"
+    }
+}
+
+fn asset_matches(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    if cfg!(windows) {
+        lower.ends_with("-setup.exe") || lower.ends_with(".msi")
+    } else {
+        lower.ends_with(".deb")
+    }
+}
+
+fn asset_arch_matches(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    if cfg!(windows) {
+        lower.contains("x64") || lower.contains("amd64") || lower.contains("x86_64")
+    } else {
+        lower.contains("amd64")
+    }
+}
+
 fn parse_release_value(value: &serde_json::Value) -> Result<ReleaseInfo, String> {
     let tag = value
         .get("tag_name")
@@ -660,7 +739,7 @@ fn parse_release_value(value: &serde_json::Value) -> Result<ReleaseInfo, String>
                 .and_then(|item| item.as_str())
                 .unwrap_or("")
                 .to_string();
-            if !name.to_lowercase().ends_with(".deb") {
+            if !asset_matches(&name) {
                 continue;
             }
             candidates.push(ReleaseAsset {
@@ -680,10 +759,10 @@ fn parse_release_value(value: &serde_json::Value) -> Result<ReleaseInfo, String>
         }
     }
 
-    // Mimarîye uyan paketi, yoksa en büyük .deb paketini seç.
+    // Mimarîye uyan paketi, yoksa en büyük paketi seç.
     let asset = candidates
         .iter()
-        .filter(|item| item.name.contains("amd64"))
+        .filter(|item| asset_arch_matches(&item.name))
         .max_by_key(|item| item.size)
         .or_else(|| candidates.iter().max_by_key(|item| item.size))
         .cloned();
@@ -756,7 +835,7 @@ fn release_check(settings: &Settings, result: &mut UpdateCheck) {
                 format!("Uygulama güncel (v{}).", result.current_version)
             };
             if info.asset.is_none() && result.available {
-                result.error = format!("v{} yayınında .deb paketi yok", info.version);
+                result.error = format!("v{} yayınında {} yok", info.version, bundle_label());
                 result.available = false;
             }
         }
@@ -777,9 +856,13 @@ fn release_apply(settings: &Settings) -> Result<String, String> {
     let asset = info
         .asset
         .as_ref()
-        .ok_or_else(|| format!("v{} yayınında .deb paketi yok", info.version))?;
+        .ok_or_else(|| format!("v{} yayınında {} yok", info.version, bundle_label()))?;
 
-    let dest = std::env::temp_dir().join(format!("dot-dor-{}.deb", info.version));
+    let dest = std::env::temp_dir().join(format!(
+        "dot-dor-{}{}",
+        info.version,
+        bundle_suffix()
+    ));
     let _guard = TempFile(dest.clone());
     let url = if asset.api_url.is_empty() {
         asset.browser_url.as_str()
@@ -791,10 +874,15 @@ fn release_apply(settings: &Settings) -> Result<String, String> {
     }
 
     curl_download(url, &settings.update_git_token, &dest)?;
-    let install = install_deb(&dest)?;
+    let install = install_bundle(&dest)?;
+
+    // Windows'ta kurulum, uygulama kapandıktan sonra çalışır; indirilen
+    // dosya o zamana kadar diskte kalmalı.
+    #[cfg(windows)]
+    std::mem::forget(_guard);
 
     Ok(format!(
-        "v{} paketi indirildi ve kuruldu.\n{}\n\nYeni sürüm için uygulamayı yeniden başlatın.",
+        "v{} paketi indirildi ve kuruluma hazırlandı.\n{}\n\nYeni sürüm için uygulamayı yeniden başlatın.",
         info.version, install
     ))
 }
@@ -895,8 +983,9 @@ pub fn git_pull(settings: &Settings) -> Result<String, String> {
 }
 
 // ---------------------------------------------------------------------------
-//  Derleme + kurulum (.deb)
+//  Derleme + kurulum
 // ---------------------------------------------------------------------------
+#[cfg(target_os = "linux")]
 fn run_shell(script: &str, timeout_s: u64) -> Result<String, String> {
     let out = Command::new("timeout")
         .arg(timeout_s.to_string())
@@ -920,6 +1009,7 @@ fn run_shell(script: &str, timeout_s: u64) -> Result<String, String> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn newest_deb(dir: &Path) -> Result<PathBuf, String> {
     let bundle = dir.join("src-tauri/target/release/bundle/deb");
     let entries = fs::read_dir(&bundle)
@@ -948,6 +1038,7 @@ fn newest_deb(dir: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| "Derleme bitti ama .deb paketi bulunamadı".to_string())
 }
 
+#[cfg(target_os = "linux")]
 fn install_deb(path: &Path) -> Result<String, String> {
     let head = fs::read(path)
         .map_err(|err| format!("Paket okunamadı: {err}"))?
@@ -994,6 +1085,104 @@ fn install_deb(path: &Path) -> Result<String, String> {
     }
 }
 
+#[cfg(all(not(windows), not(target_os = "linux")))]
+fn install_deb(_path: &Path) -> Result<String, String> {
+    Err("Bu platformda paket kurulumu desteklenmiyor.".into())
+}
+
+#[cfg(windows)]
+fn install_bundle(path: &Path) -> Result<String, String> {
+    schedule_windows_install(path)
+}
+
+#[cfg(not(windows))]
+fn install_bundle(path: &Path) -> Result<String, String> {
+    install_deb(path)
+}
+
+#[cfg(windows)]
+fn ps_quote(text: &str) -> String {
+    text.replace('\'', "''")
+}
+
+#[cfg(windows)]
+fn strip_verbatim(text: &str) -> String {
+    text.strip_prefix(r"\\?\").unwrap_or(text).to_string()
+}
+
+/// Windows kurulumunu, uygulama kapandıktan sonra çalışacak şekilde planlar.
+///
+/// Çalışan `.exe` kilitli olduğu için kurulum doğrudan başlatılamaz; ayrı bir
+/// PowerShell süreci önce uygulamanın kapanmasını bekler, sonra NSIS
+/// kurulumunu sessizce çalıştırır ve uygulamayı yeniden açar.
+#[cfg(windows)]
+fn schedule_windows_install(path: &Path) -> Result<String, String> {
+    use std::sync::atomic::Ordering;
+
+    let exe = std::env::current_exe()
+        .map_err(|err| format!("Uygulama yolu bulunamadı: {err}"))?;
+    let exe = strip_verbatim(&exe.to_string_lossy());
+    let installer = strip_verbatim(&path.to_string_lossy());
+
+    let script = format!(
+        "Start-Sleep -Seconds 1; \
+         $p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; \
+         if ($p) {{ $p.WaitForExit(120000) | Out-Null }}; \
+         Start-Process -FilePath '{installer}' -ArgumentList '/S' -Wait; \
+         Start-Process -FilePath '{exe}'",
+        pid = std::process::id(),
+        installer = ps_quote(&installer),
+        exe = ps_quote(&exe),
+    );
+
+    let mut cmd = Command::new("powershell");
+    cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    platform::hide_console(&mut cmd);
+    cmd.spawn()
+        .map_err(|err| format!("Kurulum başlatılamadı: {err}"))?;
+
+    PENDING_INSTALL.store(true, Ordering::SeqCst);
+    Ok("Kurulum hazırlandı; uygulama kapanınca otomatik olarak kurulup yeniden açılacak.".into())
+}
+
+#[cfg(windows)]
+fn newest_windows_installer(dir: &Path) -> Result<PathBuf, String> {
+    let bundle = dir.join("src-tauri/target/release/bundle/nsis");
+    let entries = fs::read_dir(&bundle)
+        .map_err(|err| format!("Paket klasörü okunamadı ({}): {err}", bundle.display()))?;
+
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_exe = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.eq_ignore_ascii_case("exe"))
+            .unwrap_or(false);
+        if !is_exe {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
+        if best
+            .as_ref()
+            .map(|(time, _)| modified > *time)
+            .unwrap_or(true)
+        {
+            best = Some((modified, path));
+        }
+    }
+
+    best.map(|(_, path)| path)
+        .ok_or_else(|| "Derleme bitti ama Windows kurulum paketi bulunamadı".to_string())
+}
+
+#[cfg(target_os = "linux")]
 pub fn build_install(settings: &Settings) -> Result<String, String> {
     let dir = repo_dir(settings);
     if work_tree_root(&dir).is_none() {
@@ -1023,10 +1212,54 @@ pub fn build_install(settings: &Settings) -> Result<String, String> {
     ))
 }
 
+/// Windows'ta derlemeyi `cmd /C` üzerinden çalıştırır.
+#[cfg(windows)]
+fn run_build(dir: &Path) -> Result<(), String> {
+    let mut cmd = platform::shell_command("npm run app:build");
+    cmd.current_dir(dir).stdin(std::process::Stdio::null());
+    platform::hide_console(&mut cmd);
+    let out = cmd
+        .output()
+        .map_err(|err| format!("npm çalıştırılamadı: {err}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let message = if stderr.trim().is_empty() { stdout } else { stderr };
+    Err(tail(&message, 1200))
+}
+
+#[cfg(windows)]
+pub fn build_install(settings: &Settings) -> Result<String, String> {
+    let dir = repo_dir(settings);
+    if work_tree_root(&dir).is_none() {
+        return Err("Git deposu bulunamadı. Ayarlar → Güncelleme bölümünden depo klasörünü seç.".into());
+    }
+    // Not: derleme, çalışma ağacındaki kaydedilmemiş değişiklikleri de içerir.
+    // Çekme işlemi ise kirli ağaçta reddedilir (git_pull).
+
+    run_build(&dir)?;
+    let installer = newest_windows_installer(&dir)?;
+    let install = install_bundle(&installer)?;
+
+    Ok(format!(
+        "Derleme tamamlandı.\nPaket: {}\n{}\n\nYeni sürüm için uygulamayı yeniden başlatın.",
+        installer.display(),
+        install
+    ))
+}
+
+#[cfg(all(not(windows), not(target_os = "linux")))]
+pub fn build_install(_settings: &Settings) -> Result<String, String> {
+    Err("Bu platformda derleme ve kurulum desteklenmiyor.".into())
+}
+
 /// Uygulamayı kapatıp kısa bir gecikmeyle yeniden başlatır.
 ///
 /// Yeni ikili, mevcut süreç henüz kapanmadan başlatılırsa iki pencere açılır;
 /// bu yüzden bağımsız bir kabuk bir saniye bekledikten sonra uygulamayı açar.
+#[cfg(not(windows))]
 pub fn schedule_restart() -> Result<(), String> {
     let raw = std::env::current_exe()
         .map_err(|err| format!("Uygulama yolu bulunamadı: {err}"))?
@@ -1046,19 +1279,64 @@ pub fn schedule_restart() -> Result<(), String> {
     Ok(())
 }
 
+/// Windows'ta uygulamayı kapatıp kısa bir gecikmeyle yeniden başlatır.
+///
+/// Bekleyen bir kurulum varsa yeni süreç başlatılmaz: kurulum betiği zaten
+/// uygulamanın kapanmasını bekleyip kurulumdan sonra uygulamayı açar.
+#[cfg(windows)]
+pub fn schedule_restart() -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+
+    if PENDING_INSTALL.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+
+    let exe = std::env::current_exe()
+        .map_err(|err| format!("Uygulama yolu bulunamadı: {err}"))?;
+    let exe = strip_verbatim(&exe.to_string_lossy());
+    let script = format!(
+        "Start-Sleep -Seconds 1; Start-Process -FilePath '{}'",
+        ps_quote(&exe)
+    );
+
+    let mut cmd = Command::new("powershell");
+    cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    platform::hide_console(&mut cmd);
+    cmd.spawn()
+        .map_err(|err| format!("Yeniden başlatma başlatılamadı: {err}"))?;
+    Ok(())
+}
+
 /// Tek tıkla güncelleme.
 ///
-/// Release modunda `.deb` paketi indirilip kurulur; git modunda depo çekilip
-/// yerelde derlenir.
+/// Release modunda platform paketi (Linux `.deb`, Windows `-setup.exe`)
+/// indirilip kurulur; git modunda depo çekilip yerelde derlenir.
+///
+/// Kurulumdan önce kullanıcı verisi (`state.json`) yedeklenir ve kurulum
+/// sonrası eksikse geri yüklenir. Veri zaten kurulum klasöründe değil,
+/// platformun kullanıcı yapılandırma klasöründe tutulur; bu yedek ek güvencedir.
 pub fn apply(settings: &Settings) -> Result<String, String> {
     let mode = normalize_mode(&settings.update_mode);
     if mode == "off" {
         return Err("Güncelleme kaynağı kapalı (Ayarlar → Güncelleme)".into());
     }
-    if mode != "git" {
-        return release_apply(settings);
-    }
 
+    store::backup_state();
+    let result = if mode != "git" {
+        release_apply(settings)
+    } else {
+        apply_git(settings)
+    };
+    // Kurulum durum dosyasına dokunduysa son yedekten geri getir.
+    store::restore_backup_if_missing();
+    result
+}
+
+/// Git modunda çekme + derleme/kurulum.
+fn apply_git(settings: &Settings) -> Result<String, String> {
     let info = git_info(settings);
     if !info.repo {
         return Err(if info.error.is_empty() {
@@ -1139,22 +1417,29 @@ mod tests {
     }
 
     #[test]
-    fn release_json_parses_deb_asset() {
-        let json = r#"{
-            "tag_name": "v1.2.3",
-            "name": "Sürüm 1.2.3",
-            "body": "Yenilikler",
-            "assets": [
-                {"name": "README.txt", "size": 10, "url": "u0", "browser_download_url": "b0"},
-                {"name": "Dot Orkestraci Robot_1.2.3_amd64.deb", "size": 42, "url": "u1", "browser_download_url": "b1"}
-            ]
-        }"#;
-        let info = parse_release(json).unwrap();
+    fn release_json_parses_platform_asset() {
+        let bundle = if cfg!(windows) {
+            "Dot Orkestraci Robot_1.2.3_x64-setup.exe"
+        } else {
+            "Dot Orkestraci Robot_1.2.3_amd64.deb"
+        };
+        let json = format!(
+            r#"{{
+                "tag_name": "v1.2.3",
+                "name": "Sürüm 1.2.3",
+                "body": "Yenilikler",
+                "assets": [
+                    {{"name": "README.txt", "size": 10, "url": "u0", "browser_download_url": "b0"}},
+                    {{"name": "{bundle}", "size": 42, "url": "u1", "browser_download_url": "b1"}}
+                ]
+            }}"#
+        );
+        let info = parse_release(&json).unwrap();
         assert_eq!(info.version, "1.2.3");
         assert_eq!(info.tag, "v1.2.3");
         assert_eq!(info.title, "Sürüm 1.2.3");
         let asset = info.asset.unwrap();
-        assert_eq!(asset.name, "Dot Orkestraci Robot_1.2.3_amd64.deb");
+        assert_eq!(asset.name, bundle);
         assert_eq!(asset.size, 42);
         assert_eq!(asset.api_url, "u1");
     }
@@ -1173,6 +1458,7 @@ mod tests {
         assert!(result.error.contains("kapalı"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn shell_quote_escapes_single_quotes() {
         assert_eq!(shell_quote("/tmp/a b"), "'/tmp/a b'");

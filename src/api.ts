@@ -23,7 +23,7 @@ import type {
 } from "./types";
 import type { SessionActivity } from "./sync";
 
-export const APP_VERSION = "1.0.17";
+export const APP_VERSION = "1.0.18";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -32,6 +32,9 @@ export const APP_VERSION = "1.0.17";
 export const IS_TAURI =
   typeof window !== "undefined" &&
   "__TAURI_INTERNALS__" in (window as unknown as Record<string, unknown>);
+
+/** Masaüstünde mi? (Windows hariç Linux/macOS) */
+export const IS_DESKTOP = typeof window === "undefined";
 
 const DEMO_KEY = "dot-orkestraci.demo.state";
 
@@ -434,7 +437,8 @@ export function shorten(text: string, limit = 140): string {
 
 export function basename(path: string): string {
   if (!path) return "—";
-  const parts = path.replace(/\/+$/, "").split("/");
+  const clean = path.replace(/[\\/]+$/, "").replace(/[\\/]/g, "/");
+  const parts = clean.split("/");
   return parts[parts.length - 1] || path;
 }
 

@@ -148,11 +148,14 @@ pub fn synthesize(settings: &Settings, text: &str) -> Result<SpeechClip, String>
         TTS_TIMEOUT_SECS,
     );
 
-    let mut child = Command::new("curl")
-        .args(["--config", "-"])
+    let mut curl = Command::new("curl");
+    curl.args(["--config", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    crate::platform::hide_console(&mut curl);
+
+    let mut child = curl
         .spawn()
         .map_err(|err| format!("curl çalıştırılamadı: {err}"))?;
 

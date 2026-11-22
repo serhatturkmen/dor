@@ -103,6 +103,22 @@ pub fn resolve_claude(settings: Settings) -> String {
     claude::find_bin(&settings)
 }
 
+/// Claude Code kurulu mu?
+#[tauri::command]
+pub fn claude_installed(settings: Settings) -> bool {
+    claude::is_installed(&settings)
+}
+
+/// Claude Code yoksa sessizce kurar; kuruluysa dokunmaz.
+///
+/// Kullanıcıya soru sorulmaz ve `claude login` istenmez.
+#[tauri::command]
+pub async fn ensure_claude(settings: Settings) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || claude::ensure_installed(&settings))
+        .await
+        .map_err(|err| format!("Claude Code kurulumu başarısız: {err}"))?
+}
+
 #[tauri::command]
 pub fn claude_version(settings: Settings) -> String {
     let bin = claude::find_bin(&settings);
