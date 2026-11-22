@@ -2655,20 +2655,13 @@ select.input {
   color: #ffd9d9;
 }
 
+/* Kurulum bandındaki küçük dönen gösterge; taban `.spinner` stilini daraltır. */
 .claude-banner .spinner {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   flex: 0 0 auto;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-width: 2px;
   border-top-color: currentColor;
-  animation: spin 0.9s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .boot {
