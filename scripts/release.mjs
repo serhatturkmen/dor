@@ -60,7 +60,7 @@ function readVersion() {
       /^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m,
     )?.[1],
     "src-tauri/Cargo.lock": read("src-tauri/Cargo.lock").match(
-      /name = "dot-orkestraci"\nversion = "([^"]+)"/,
+      /name = "dot-orkestraci"\r?\nversion = "([^"]+)"/,
     )?.[1],
     "src-tauri/tauri.conf.json": JSON.parse(read("src-tauri/tauri.conf.json")).version,
   };
@@ -165,13 +165,13 @@ async function createReleaseLocally(version, slug, token) {
     release = await github(`/repos/${slug}/releases/tags/${tag}`, {}, token);
   }
 
-  const deb = findDeb(version);
-  if (!deb) {
-    console.warn("  ! Bu sürüm için .deb bulunamadı; release paketsiz oluşturuldu.");
+  const bundle = findBundle(version);
+  if (!bundle) {
+    console.warn("  ! Bu sürüm için platform paketi bulunamadı; release paketsiz oluşturuldu.");
     return;
   }
 
-  const name = deb.split("/").pop();
+  const name = bundle.split(/[\\/]/).pop();
   const assets = await github(`/repos/${slug}/releases/${release.id}/assets`, {}, token);
   for (const asset of assets) {
     if (asset.name === name) {
@@ -183,7 +183,7 @@ async function createReleaseLocally(version, slug, token) {
     }
   }
 
-  const data = readFileSync(deb);
+  const data = readFileSync(bundle);
   const uploaded = await fetch(
     `https://uploads.github.com/repos/${slug}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`,
     {
@@ -243,9 +243,9 @@ async function main() {
     }
     console.log("→ Yerel derleme başlıyor (npm run app:build)…");
     if (!dryRun) run("npm", ["run", "app:build"]);
-    const deb = findDeb(version);
-    if (!deb) fail(`Derleme bitti ama "_${version}_" içeren .deb bulunamadı.`);
-    console.log(`→ Paket: ${deb.split("/").pop()}`);
+    const bundle = findBundle(version);
+    if (!bundle) fail(`Derleme bitti ama "_${version}_" içeren platform paketi bulunamadı.`);
+    console.log(`→ Paket: ${bundle.split(/[\\/]/).pop()}`);
 
     if (!dryRun) {
       if (!existingTag) {
