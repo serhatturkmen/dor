@@ -200,6 +200,19 @@ kadar süreç bekler. `Durdur` seçilirse süreç stdin'iyle birlikte kapatılı
 > modunda dosya düzenlemeleri otomatik kabul edilir, ancak Bash gibi araçlar için
 > onay penceresi çıkar.
 
+#### İlk oturum (onboarding ve dizin güveni)
+
+Claude Code ilk açılışta karşılama ve "bu klasöre güveniyor musun?" onayı ister.
+Bu adımlar etkileşimli TUI akışının parçasıdır; başsız (`-p`) oturumlara
+ulaşmadığı için temiz bir makinede ilk oturum takılabilir. Uygulama, oturum
+başlamadan önce bunları `~/.claude.json` içine yazar:
+
+- `hasCompletedOnboarding: true`
+- `projects[<çalışma klasörü>].hasTrustDialogAccepted: true`
+
+Güven onayı **yalnızca DOR'da açıkça seçilen çalışma klasörü** için yazılır;
+genel izin modeli gevşetilmez ve `bypassPermissions` açılmaz.
+
 `stream-json` çıktısındaki olaylar `runner://event` kanalıyla arayüze iletilir:
 
 | Olay | Anlamı |
@@ -459,6 +472,7 @@ Gerek ana sayfadaki hızlı kutuda gerek sohbet penceresindeki mesaj alanında `
 ## Sorun giderme
 
 - **"Claude başlatılamadı"** — Ayarlar → Genel → *Sına* ile yolu doğrula. Gerekirse tam yolu yaz.
+- **Claude Code kurulmuyor / kurulum uzun sürüyor** — İlk kurulum native paketi indirir (~380 MB) ve dakikalar sürebilir; uygulama açıkken üstte "kuruluyor" bandı görünür. Başarısız olursa bant hata verir, *Yeniden dene* ile tekrar denenebilir. Ayrıntılar için günlüğe bak: Windows `%APPDATA%\dot-orkestraci\install.log`, Linux `~/.config/dot-orkestraci/install.log`.
 - **"Not logged in · Please run /login"** — `claude` CLI oturum açmamış. Terminalde `claude` çalıştırıp giriş yap.
 - **Kart görünmüyor** — `~/.claude/projects` boş olabilir; *İçe aktar* ile taramayı yenile.
 - **Derleme `webkit2gtk-4.1` bulamıyor** — yukarıdaki `apt install` komutunu çalıştır.
