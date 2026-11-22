@@ -274,20 +274,11 @@ fn claude_config_path() -> PathBuf {
     store::home().join(".claude.json")
 }
 
-/// `~/.claude.json` içinde onboarding ve dizin güveni tamam; eksikse ekler.
+/// `~/.claude.json` içeriğine onboarding ve dizin güveni alanlarını işler.
 ///
-/// Dönüş değeri dosya değiştirildiyse `true` olur. Dosya bozuksa veya
-/// yazılamazsa sessizce `false` döner; oturum yine başlatılır.
-pub fn ensure_onboarding(cwd: &str) -> bool {
-    let path = claude_config_path();
-    let mut root: serde_json::Value = match fs::read_to_string(&path) {
-        Ok(text) => match serde_json::from_str(&text) {
-            Ok(value) => value,
-            Err(_) => return false,
-        },
-        Err(_) => serde_json::Value::Object(serde_json::Map::new()),
-    };
-
+/// Saf fonksiyon: dosya G/Ç yapmaz, yalnızca JSON değerini günceller. Dönüş
+/// değeri herhangi bir alan değiştiyse `true` olur.
+fn apply_onboarding(root: &mut serde_json::Value, cwd: &str) -> bool {
     let Some(map) = root.as_object_mut() else {
         return false;
     };
@@ -302,26 +293,58 @@ pub fn ensure_onboarding(cwd: &str) -> bool {
     // Yalnızca kullanıcının açıkça açtığı klasör için güven onayı.
     let dir = cwd.trim();
     if !dir.is_empty() {
+        // CLI, Windows'ta proje anahtarını ileri eğik çizgiyle tutar
+        // (ör. `C:/Users/ada/proje`). Eşleşmeyi garanti etmek için hem
+        // normalize edilmiş hem de ham biçim yazılır.
+        let normalized = if cfg!(windows) {
+            dir.replace('\\', "/")
+        } else {
+            dir.to_string()
+        };
+        let mut keys = vec![normalized];
+        if keys[0] != dir {
+            keys.push(dir.to_string());
+        }
+
         let projects = map
             .entry("projects")
             .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
         if let Some(projects) = projects.as_object_mut() {
-            let entry = projects
-                .entry(dir.to_string())
-                .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-            if let Some(entry) = entry.as_object_mut() {
-                if entry.get("hasTrustDialogAccepted").and_then(|v| v.as_bool()) != Some(true) {
-                    entry.insert(
-                        "hasTrustDialogAccepted".into(),
-                        serde_json::Value::Bool(true),
-                    );
-                    changed = true;
+            for key in keys {
+                let entry = projects
+                    .entry(key)
+                    .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+                if let Some(entry) = entry.as_object_mut() {
+                    if entry.get("hasTrustDialogAccepted").and_then(|v| v.as_bool()) != Some(true) {
+                        entry.insert(
+                            "hasTrustDialogAccepted".into(),
+                            serde_json::Value::Bool(true),
+                        );
+                        changed = true;
+                    }
                 }
             }
         }
     }
 
-    if !changed {
+    changed
+}
+
+/// `~/.claude.json` içinde onboarding ve dizin güveni tamam; eksikse ekler.
+///
+/// Dönüş değeri dosya değiştirildiyse `true` olur. Dosya bozuksa veya
+/// yazılamazsa sessizce `false` döner; oturum yine başlatılır.
+pub fn ensure_onboarding(cwd: &str) -> bool {
+    let path = claude_config_path();
+    let mut root: serde_json::Value = match fs::read_to_string(&path) {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(value) => value,
+            Err(_) => return false,
+        },
+        Err(_) => serde_json::Value::Object(serde_json::Map::new()),
+    };
+
+    if !apply_onboarding(&mut root, cwd) {
         return false;
     }
 
@@ -333,7 +356,7 @@ pub fn ensure_onboarding(cwd: &str) -> bool {
             let tmp = path.with_extension("json.dor-tmp");
             if fs::write(&tmp, text).is_ok() {
                 if fs::rename(&tmp, &path).is_ok() {
-                    install_log(&format!("onboarding: guven onayi yazildi ({dir})"));
+                    install_log(&format!("onboarding: guven onayi yazildi ({cwd})"));
                     return true;
                 }
                 let _ = fs::remove_file(&tmp);
@@ -1835,6 +1858,48 @@ pub fn cleanup_stale(runners: &Runners) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn onboarding_writes_completion_and_trust() {
+        let mut root = serde_json::json!({ "numStartups": 1 });
+        let cwd = if cfg!(windows) {
+            r"C:\Users\ada\proje"
+        } else {
+            "/home/ada/proje"
+        };
+        assert!(apply_onboarding(&mut root, cwd));
+        assert_eq!(root["hasCompletedOnboarding"], serde_json::json!(true));
+
+        let expected_key = if cfg!(windows) {
+            "C:/Users/ada/proje"
+        } else {
+            "/home/ada/proje"
+        };
+        assert_eq!(
+            root["projects"][expected_key]["hasTrustDialogAccepted"],
+            serde_json::json!(true)
+        );
+
+        // İkinci çağrı değişiklik yapmamalı (idempotent).
+        assert!(!apply_onboarding(&mut root, cwd));
+    }
+
+    #[test]
+    fn onboarding_keeps_existing_projects() {
+        let mut root = serde_json::json!({
+            "hasCompletedOnboarding": true,
+            "projects": { "C:/baska": { "allowedTools": ["Bash"] } }
+        });
+        let before = root["projects"]["C:/baska"].clone();
+        apply_onboarding(&mut root, if cfg!(windows) { r"C:\yeni" } else { "/yeni" });
+        assert_eq!(root["projects"]["C:/baska"], before);
+    }
+
+    #[test]
+    fn onboarding_rejects_non_object_root() {
+        let mut root = serde_json::json!([1, 2, 3]);
+        assert!(!apply_onboarding(&mut root, "/tmp/x"));
+    }
 
     #[test]
     fn transient_model_errors_are_retryable() {

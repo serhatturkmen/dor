@@ -21,6 +21,19 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.20",
+    title: "Windows'ta ilk oturum onayı düzeltmesi",
+    date: "Kasım 2026",
+    highlights: [
+      "Windows'ta ilk oturumda çıkan “bu klasöre güveniyor musun?” onayı artık gerçekten otomatik tamamlanıyor. Claude Code proje kayıtlarını ileri eğik çizgiyle (C:/…) tuttuğu için önceki sürümde yazılan kayıt eşleşmiyordu; artık hem C:/… hem C:\\… biçimi yazılıyor.",
+      "Onboarding ve güven yazımı atomik ve idempotent: mevcut proje kayıtları korunuyor, dosya bozuksa hiçbir şey değiştirilmiyor.",
+    ],
+    notes: [
+      "Güven onayı yalnızca DOR'da açıkça seçtiğiniz çalışma klasörü için yazılır; bypassPermissions açılmaz.",
+      "Bu sürüm 1.0.19'ün üzerine küçük ve güvenli bir düzeltmedir.",
+    ],
+  },
+  {
     version: "1.0.19",
     title: "Kurulum görünürlüğü ve ilk oturum onayları",
     date: "Kasım 2026",
