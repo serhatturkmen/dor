@@ -1,3 +1,4 @@
+use serde_json::Value;
 use tauri::State;
 
 use crate::claude;
@@ -34,6 +35,7 @@ pub fn send_message(
 }
 
 /// Ekrandaki onay seçeneklerinden birini Claude sürecine iletir.
+/// AskUserQuestion seçimleri `answers` içinde soru metni → seçim olarak gelir.
 #[tauri::command]
 pub fn respond_permission(
     state: State<'_, AppState>,
@@ -41,6 +43,7 @@ pub fn respond_permission(
     request_id: String,
     decision: String,
     message: Option<String>,
+    answers: Option<Value>,
 ) -> Result<(), String> {
     claude::respond_permission(
         &state.runners,
@@ -48,6 +51,7 @@ pub fn respond_permission(
         &request_id,
         &decision,
         message,
+        answers,
     )
 }
 
@@ -65,6 +69,21 @@ pub fn running_sessions(state: State<'_, AppState>) -> Vec<String> {
 #[tauri::command]
 pub fn load_history(session_id: String, cwd: String, settings: Settings) -> Vec<Message> {
     claude::history(&session_id, &cwd, &settings)
+}
+
+/// Çalışma klasörü Claude Code'da güvenilir işaretli mi?
+///
+/// Arayüz, yeni oturum açmadan önce bu duruma göre güven onayı penceresi
+/// gösterir.
+#[tauri::command]
+pub fn folder_trusted(cwd: String) -> bool {
+    claude::is_trusted(&cwd)
+}
+
+/// Kullanıcının açık onayıyla klasörü güvenilir işaretler.
+#[tauri::command]
+pub fn trust_folder(cwd: String) -> bool {
+    claude::trust_folder(&cwd)
 }
 
 /// Oturumların transkript/dış süreç etkinliğini döndürür; arayüz kart

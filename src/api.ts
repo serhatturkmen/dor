@@ -24,7 +24,7 @@ import type {
 } from "./types";
 import type { SessionActivity } from "./sync";
 
-export const APP_VERSION = "1.0.20";
+export const APP_VERSION = "1.0.21";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -83,6 +83,8 @@ export const api = {
     requestId: string,
     decision: PermissionDecision,
     message?: string,
+    /** AskUserQuestion seçimleri: soru metni → seçilen etiket(ler). */
+    answers?: Record<string, string | string[]>,
   ): Promise<void> => {
     if (!IS_TAURI) {
       respondDemoPermission(requestId, decision, message);
@@ -93,6 +95,7 @@ export const api = {
       requestId,
       decision,
       message: message ?? null,
+      answers: answers ?? null,
     });
   },
 
@@ -276,6 +279,18 @@ export const api = {
   restartApp: async (): Promise<void> => {
     if (!IS_TAURI) return;
     await invoke("app_restart");
+  },
+
+  /** Çalışma klasörü Claude Code'da güvenilir işaretli mi? */
+  folderTrusted: async (cwd: string): Promise<boolean> => {
+    if (!IS_TAURI) return true;
+    return invoke<boolean>("folder_trusted", { cwd });
+  },
+
+  /** Kullanıcının açık onayıyla klasörü güvenilir işaretler. */
+  trustFolder: async (cwd: string): Promise<boolean> => {
+    if (!IS_TAURI) return true;
+    return invoke<boolean>("trust_folder", { cwd });
   },
 };
 

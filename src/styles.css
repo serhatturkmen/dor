@@ -1731,6 +1731,70 @@ select.input {
   gap: 12px;
 }
 
+/*  Sohbet içi komut (araç) satırları — terminaldeki araç çıktısının
+    uygulama içi hâli. Kompakt, sol çizgili ve tek satıra sığmayan
+    çıktı katlanabilir.                                             */
+.tool-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 4px;
+  margin: -4px 0 -4px 14px;
+  padding: 5px 10px;
+  border-left: 2px solid var(--line-strong);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tool-glyph {
+  font-size: 11px;
+}
+
+.tool-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.tool-detail {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tool-result {
+  width: 100%;
+}
+
+.tool-result summary {
+  cursor: pointer;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  user-select: none;
+}
+
+.tool-result pre {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
 .bubble-row {
   display: flex;
 }
@@ -2390,6 +2454,81 @@ select.input {
 /* ------------------------------------------------------------------ */
 /*  İzin / onay ekranı                                                 */
 /* ------------------------------------------------------------------ */
+
+/*  AskUserQuestion: terminaldeki soru kartının uygulama içi hâli.     */
+.question-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.question-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.question-header {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.question-text {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.question-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.question-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--line);
+  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.question-option:hover {
+  border-color: rgba(139, 92, 246, 0.55);
+}
+
+.question-option.active {
+  border-color: rgba(139, 92, 246, 0.75);
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.question-option-label {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.question-option-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.question-other {
+  display: block;
+  margin-top: 2px;
+}
+
 .permission-body {
   display: flex;
   flex-direction: column;

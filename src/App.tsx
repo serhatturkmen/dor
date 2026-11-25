@@ -31,10 +31,12 @@ import { ChatDialog } from "./components/ChatDialog";
 import { CompanyBar } from "./components/CompanyBar";
 import { TerminalDialog } from "./components/TerminalDialog";
 import { PermissionDialog } from "./components/PermissionDialog";
+import { QuestionDialog } from "./components/QuestionDialog";
 import { DeleteSessionDialog } from "./components/DeleteSessionDialog";
 import { ImportDialog } from "./components/ImportDialog";
 import { NewSessionDialog, type NewSessionData } from "./components/NewSessionDialog";
 import { PageBar } from "./components/PageBar";
+import { TrustDialog } from "./components/TrustDialog";
 import { QuickComposer } from "./components/QuickComposer";
 import type { ComposerMode } from "./components/ModePicker";
 import { SessionCard } from "./components/SessionCard";
@@ -169,6 +171,11 @@ export default function App() {
   const [approvals, setApprovals] = useState<PermissionRequest[]>([]);
   const [modal, setModal] = useState<"new" | "settings" | "import" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
+  /** Bekleyen klasör güven onayı; kararı bekleyen oturum açma akışı. */
+  const [trustPrompt, setTrustPrompt] = useState<{
+    cwd: string;
+    resolve: (ok: boolean) => void;
+  } | null>(null);
   const [updatePhase, setUpdatePhase] = useState<UpdatePhase>("idle");
   /** Güncelleme sonrası gösterilecek sürüm notları (bir kez). */
   const [releaseNotes, setReleaseNotes] = useState<{
@@ -220,7 +227,9 @@ export default function App() {
   /** handleEvent'ten çağrılan şirket ilerletme kancası. */
   const companyAdvanceRef = useRef<(sessionId: string, text: string) => void>(() => undefined);
   /** Şirket ajanlarının izin isteklerini otomatik onaylar. */
-  const companyAllowRef = useRef<(sessionId: string, requestId: string) => boolean>(() => false);
+  const companyAllowRef = useRef<
+    (sessionId: string, requestId: string, isQuestion?: boolean) => boolean
+  >(() => false);
   /** Şirket ajanı hata verdiğinde akışı durdurur. */
   const companyFailRef = useRef<(sessionId: string, text?: string) => void>(() => undefined);
 
@@ -427,10 +436,22 @@ export default function App() {
             lastActivity: now(),
           }));
           break;
+        case "tool":
+          // Claude bir araç kullanıyor (ör. Bash komutu): kart önizlemesi
+          // terminaldeki gibi o anki komutu göstersin.
+          updateSession(id, (session) => ({
+            ...session,
+            lastPreview: `⚙ ${event.detail || event.name || "araç"}`,
+            lastActivity: now(),
+          }));
+          break;
         case "permission_request":
           if (event.requestId) {
-            // Şirket portalı tam otomatiktir: ajanların izinleri sessizce onaylanır.
-            if (companyAllowRef.current(id, event.requestId)) break;
+            const isQuestion = Boolean(event.questions && event.questions.length > 0);
+            // Şirket portalı tam otomatiktir: ajanların izinleri sessizce
+            // onaylanır; seçenekli sorular yanıtlanamayacağı için açıklamalı
+            // reddedilir (ajan alternatif yolla devam eder).
+            if (companyAllowRef.current(id, event.requestId, isQuestion)) break;
             const request: PermissionRequest = {
               sessionId: id,
               requestId: event.requestId,
@@ -439,6 +460,7 @@ export default function App() {
               input: event.input,
               blockedPath: event.blockedPath || undefined,
               suggestions: event.suggestions || [],
+              questions: isQuestion ? event.questions : undefined,
             };
             setApprovals((prev) =>
               prev.some((item) => item.requestId === request.requestId) ? prev : [...prev, request],
@@ -1169,54 +1191,81 @@ export default function App() {
     );
   }, []);
 
+  /**
+   * Yeni oturum açılacak klasör için Claude Code güven onayı ister.
+   *
+   * Klasör `~/.claude.json` içinde güvenilir işaretliyse hemen `true` döner;
+   * değilse terminaldeki "hızlı güvenlik kontrolü"nün uygulama içi hâli
+   * gösterilir ve kullanıcı onaylarsa `true` döner. Reddedilirse oturum
+   * açılmaz. Durum okunamıyorsa akış bloklanmaz; spawn sırasındaki yedek
+   * onboarding yazımı devreye girer.
+   */
+  const ensureTrusted = useCallback((cwd: string): Promise<boolean> => {
+    const check = async () => {
+      try {
+        if (await api.folderTrusted(cwd)) return true;
+      } catch (err) {
+        console.warn("klasör güven durumu okunamadı", err);
+        return true;
+      }
+      return new Promise<boolean>((resolve) => setTrustPrompt({ cwd, resolve }));
+    };
+    return check();
+  }, []);
+
   const createSession = (data: NewSessionData) => {
     if (!state) return;
-    rememberCwd(data.cwd);
-    // Portal sayfasında Claude oturumu açılamaz; yeni kart pano sayfasına gider.
-    const { pageId, pages: nextPages } = resolveBoardPage(state);
-    const onPage = state.sessions.filter((session) => session.page === pageId);
-    const spot = findFreeSpot(onPage, CARD_W, CARD_H);
-    const session: Session = {
-      id: uid(),
-      name: data.name,
-      cwd: data.cwd || state.settings.defaultCwd || "",
-      model: data.model,
-      permissionMode: data.permissionMode,
-      accent: data.accent,
-      page: pageId,
-      x: spot.x,
-      y: spot.y,
-      w: CARD_W,
-      h: CARD_H,
-      createdAt: now(),
-      lastActivity: now(),
-      status: "idle",
-      started: false,
-      unread: 0,
-      lastPreview: "",
-      lastRole: "",
-      outputs: 0,
-      pinned: false,
-      agentRole: "",
-      locked: false,
-      terminal: false,
-      terminalLog: [],
-    };
-    setState((prev) =>
-      prev
-        ? {
-            ...prev,
-            pages: nextPages,
-            sessions: [...prev.sessions, session],
-            activePage: pageId,
-          }
-        : prev,
-    );
-    setModal(null);
-    setChatId(session.id);
-    if (data.firstMessage.trim()) {
-      setPendingFirst((prev) => ({ ...prev, [session.id]: data.firstMessage }));
-    }
+    void (async () => {
+      // Claude Code'un "bu klasöre güveniyor musun?" onayı: reddedilirse
+      // oturum açılmaz.
+      if (!(await ensureTrusted(data.cwd))) return;
+      rememberCwd(data.cwd);
+      // Portal sayfasında Claude oturumu açılamaz; yeni kart pano sayfasına gider.
+      const { pageId, pages: nextPages } = resolveBoardPage(state);
+      const onPage = state.sessions.filter((session) => session.page === pageId);
+      const spot = findFreeSpot(onPage, CARD_W, CARD_H);
+      const session: Session = {
+        id: uid(),
+        name: data.name,
+        cwd: data.cwd || state.settings.defaultCwd || "",
+        model: data.model,
+        permissionMode: data.permissionMode,
+        accent: data.accent,
+        page: pageId,
+        x: spot.x,
+        y: spot.y,
+        w: CARD_W,
+        h: CARD_H,
+        createdAt: now(),
+        lastActivity: now(),
+        status: "idle",
+        started: false,
+        unread: 0,
+        lastPreview: "",
+        lastRole: "",
+        outputs: 0,
+        pinned: false,
+        agentRole: "",
+        locked: false,
+        terminal: false,
+        terminalLog: [],
+      };
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              pages: nextPages,
+              sessions: [...prev.sessions, session],
+              activePage: pageId,
+            }
+          : prev,
+      );
+      setModal(null);
+      setChatId(session.id);
+      if (data.firstMessage.trim()) {
+        setPendingFirst((prev) => ({ ...prev, [session.id]: data.firstMessage }));
+      }
+    })();
   };
 
   const sendMessage = useCallback(
@@ -1476,11 +1525,22 @@ export default function App() {
     [chatId, runCompanyStage, showToast, startCompanyCycle],
   );
 
-  /** Şirket ajanlarının izin isteklerini kullanıcıya sormadan onaylar. */
-  const allowCompany = useCallback((sessionId: string, requestId: string) => {
+  /**
+   * Şirket ajanlarının izin isteklerini kullanıcıya sormadan onaylar.
+   * Seçenekli sorular (AskUserQuestion) otomatik yanıtlanamaz: açıklamalı
+   * reddedilir, ajan alternatif yolla devam eder.
+   */
+  const allowCompany = useCallback((sessionId: string, requestId: string, isQuestion = false) => {
     const session = stateRef.current?.sessions.find((item) => item.id === sessionId);
     if (!session?.locked || !session.agentRole) return false;
-    api.respondPermission(sessionId, requestId, "always").catch(() => undefined);
+    api
+      .respondPermission(
+        sessionId,
+        requestId,
+        isQuestion ? "deny" : "always",
+        isQuestion ? "Şirket portalı otomatik çalışıyor; kullanıcıya soru sorulamaz." : undefined,
+      )
+      .catch(() => undefined);
     return true;
   }, []);
 
@@ -1889,44 +1949,51 @@ export default function App() {
         return;
       }
 
-      const { pageId, pages: nextPages } = resolveBoardPage(current);
-      const onPage = current.sessions.filter((session) => session.page === pageId);
-      const spot = findFreeSpot(onPage, CARD_W, CARD_H);
-      const accents = ["violet", "cyan", "emerald", "amber", "rose"] as const;
-      const session: Session = {
-        id: uid(),
-        name: shorten(text.replace(/\s+/g, " ").trim(), 46) || "Yeni oturum",
-        cwd: cwd || current.settings.defaultCwd || "",
-        model,
-        permissionMode: current.settings.defaultPermissionMode,
-        accent: accents[onPage.length % accents.length],
-        page: pageId,
-        x: spot.x,
-        y: spot.y,
-        w: CARD_W,
-        h: CARD_H,
-        createdAt: now(),
-        lastActivity: now(),
-        status: "idle",
-        started: false,
-        unread: 0,
-        lastPreview: "",
-        lastRole: "",
-        outputs: 0,
-        pinned: false,
-        agentRole: "",
-        locked: false,
-        terminal: false,
-        terminalLog: [],
-      };
-      setState((prev) =>
-        prev
-          ? { ...prev, pages: nextPages, sessions: [...prev.sessions, session], activePage: pageId }
-          : prev,
-      );
-      void sendMessage(session, text);
+      void (async () => {
+        // Claude oturumu açılacak klasör için güven onayı iste; reddedilirse
+        // kart oluşmaz ve mesaj gönderilmez.
+        if (!(await ensureTrusted(cwd))) return;
+        const active = stateRef.current;
+        if (!active) return;
+        const { pageId, pages: nextPages } = resolveBoardPage(active);
+        const onPage = active.sessions.filter((session) => session.page === pageId);
+        const spot = findFreeSpot(onPage, CARD_W, CARD_H);
+        const accents = ["violet", "cyan", "emerald", "amber", "rose"] as const;
+        const session: Session = {
+          id: uid(),
+          name: shorten(text.replace(/\s+/g, " ").trim(), 46) || "Yeni oturum",
+          cwd: cwd || active.settings.defaultCwd || "",
+          model,
+          permissionMode: active.settings.defaultPermissionMode,
+          accent: accents[onPage.length % accents.length],
+          page: pageId,
+          x: spot.x,
+          y: spot.y,
+          w: CARD_W,
+          h: CARD_H,
+          createdAt: now(),
+          lastActivity: now(),
+          status: "idle",
+          started: false,
+          unread: 0,
+          lastPreview: "",
+          lastRole: "",
+          outputs: 0,
+          pinned: false,
+          agentRole: "",
+          locked: false,
+          terminal: false,
+          terminalLog: [],
+        };
+        setState((prev) =>
+          prev
+            ? { ...prev, pages: nextPages, sessions: [...prev.sessions, session], activePage: pageId }
+            : prev,
+        );
+        void sendMessage(session, text);
+      })();
     },
-    [createTerminalCard, rememberCwd, sendMessage, startCompany],
+    [createTerminalCard, ensureTrusted, rememberCwd, sendMessage, startCompany],
   );
 
   /** Onay ekranındaki kararı çalışan Claude sürecine iletir. */
@@ -1937,6 +2004,19 @@ export default function App() {
         await api.respondPermission(request.sessionId, request.requestId, decision, message);
       } catch (err) {
         showToast(`Onay iletilemedi: ${String(err)}`, "error");
+      }
+    },
+    [showToast],
+  );
+
+  /** Seçenekli sorunun (AskUserQuestion) yanıtını Claude sürecine iletir. */
+  const answerQuestion = useCallback(
+    async (request: PermissionRequest, answers: Record<string, string | string[]>) => {
+      setApprovals((prev) => prev.filter((item) => item.requestId !== request.requestId));
+      try {
+        await api.respondPermission(request.sessionId, request.requestId, "answer", undefined, answers);
+      } catch (err) {
+        showToast(`Yanıt iletilemedi: ${String(err)}`, "error");
       }
     },
     [showToast],
@@ -2395,12 +2475,28 @@ export default function App() {
         (() => {
           const request = approvals[0];
           const target = allSessions.find((session) => session.id === request.sessionId);
+          const queued = approvals.length - 1;
+          // AskUserQuestion: seçenekli soru butonlarla gösterilir.
+          if (request.questions && request.questions.length > 0) {
+            return (
+              <QuestionDialog
+                key={request.requestId}
+                request={request}
+                session={target}
+                queued={queued}
+                onAnswer={(answers) => void answerQuestion(request, answers)}
+                onDecline={() =>
+                  void decidePermission(request, "deny", "Kullanıcı soruyu yanıtlamadı")
+                }
+              />
+            );
+          }
           return (
             <PermissionDialog
               key={request.requestId}
               request={request}
               session={target}
-              queued={approvals.length - 1}
+              queued={queued}
               onDecide={(decision, message) => void decidePermission(request, decision, message)}
             />
           );
@@ -2424,6 +2520,27 @@ export default function App() {
           onClose={() => setModal(null)}
           onCreate={createSession}
           onCwdChange={rememberCwd}
+        />
+      ) : null}
+
+      {trustPrompt ? (
+        <TrustDialog
+          cwd={trustPrompt.cwd}
+          onConfirm={() => {
+            const { cwd, resolve } = trustPrompt;
+            setTrustPrompt(null);
+            resolve(true);
+            // Onayı kalıcı olarak yaz; yazılamazsa spawn sırasındaki yedek
+            // onboarding devreye girer.
+            api.trustFolder(cwd).catch((err) => {
+              console.warn("güven onayı yazılamadı", err);
+            });
+          }}
+          onDecline={() => {
+            const { resolve } = trustPrompt;
+            setTrustPrompt(null);
+            resolve(false);
+          }}
         />
       ) : null}
 

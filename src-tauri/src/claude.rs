@@ -265,13 +265,166 @@ pub fn ensure_installed(settings: &Settings) -> Result<String, String> {
 //  oturum takılır ve kullanıcı soruları Terminal sekmesinde yanıtlamak zorunda
 //  kalır.
 //
-//  Çözüm: kullanıcının DOR'da açıkça seçtiği çalışma klasörü için onboarding
-//  ve güven onaylarını önceden yaz. Genel izin modeli gevşetilmez; yalnızca
-//  o klasör "güvenilir" işaretlenir ve `bypassPermissions` açılmaz.
+//  Çözüm iki katmanlıdır:
+//    1. Arayüz, kullanıcının seçtiği çalışma klasörü için güven onayını
+//       `TrustDialog` ile açıkça sorar (`is_trusted` / `trust_folder`).
+//       Onay, terminaldeki "hızlı güvenlik kontrolü" ile aynı şekilde
+//       `~/.claude.json` dosyasına yazılır; bir klasör için bir kez sorulur.
+//    2. `spawn` öncesindeki `ensure_onboarding` yedek olarak kalır: sorunun
+//       arayüzden geçmediği akışlarda (şirket portalının kendi oluşturduğu
+//       klasörler, eski kartlar) oturum yine takılmasın diye onboarding ve
+//       güven alanlarını yazar. Genel izin modeli gevşetilmez;
+//       `bypassPermissions` açılmaz.
 // ---------------------------------------------------------------------------
 
 fn claude_config_path() -> PathBuf {
     store::home().join(".claude.json")
+}
+
+/// `~/.claude.json` dosyasını okur; yoksa veya bozuksa boş bir nesne döner.
+fn read_config() -> serde_json::Value {
+    fs::read_to_string(claude_config_path())
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))
+}
+
+/// `~/.claude.json` dosyasını geçici dosya üzerinden atomik olarak yazar.
+fn write_config(root: &serde_json::Value) -> bool {
+    let path = claude_config_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let Ok(text) = serde_json::to_string_pretty(root) else {
+        return false;
+    };
+    let tmp = path.with_extension("json.dor-tmp");
+    if !fs::write(&tmp, text).is_ok() {
+        return false;
+    }
+    if fs::rename(&tmp, &path).is_ok() {
+        true
+    } else {
+        let _ = fs::remove_file(&tmp);
+        false
+    }
+}
+
+/// `projects` haritasında bu klasörle eşleşen anahtarlar.
+///
+/// CLI, Windows'ta proje anahtarını ileri eğik çizgiyle tutar
+/// (ör. `C:/Users/ada/proje`). Eşleşmeyi garanti etmek için hem
+/// normalize edilmiş hem de ham biçim kullanılır.
+fn project_keys(dir: &str) -> Vec<String> {
+    let normalized = if cfg!(windows) {
+        dir.replace('\\', "/")
+    } else {
+        dir.to_string()
+    };
+    let mut keys = vec![normalized];
+    if keys[0] != dir {
+        keys.push(dir.to_string());
+    }
+    keys
+}
+
+/// `~/.claude.json` içine yalnızca klasör güven onayını işler.
+///
+/// Saf fonksiyon: dosya G/Ç yapmaz. Dönüş değeri bir alan değiştiyse `true`
+/// olur. Kök nesne değilse hiçbir şey yazmaz ve `false` döner.
+fn apply_trust(root: &mut serde_json::Value, dir: &str) -> bool {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let Some(map) = root.as_object_mut() else {
+        return false;
+    };
+    let projects = map
+        .entry("projects")
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    let Some(projects) = projects.as_object_mut() else {
+        return false;
+    };
+
+    let mut changed = false;
+    for key in project_keys(trimmed) {
+        let entry = projects
+            .entry(key)
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        if let Some(entry) = entry.as_object_mut() {
+            if entry.get("hasTrustDialogAccepted").and_then(|v| v.as_bool()) != Some(true) {
+                entry.insert(
+                    "hasTrustDialogAccepted".into(),
+                    serde_json::Value::Bool(true),
+                );
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+/// Bu klasör için güven onayı (`hasTrustDialogAccepted`) verilmiş mi?
+///
+/// Saf fonksiyon: `read_config` sonucu üzerinde çalışır.
+fn is_trusted_value(root: &serde_json::Value, dir: &str) -> bool {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let Some(projects) = root.get("projects").and_then(|v| v.as_object()) else {
+        return false;
+    };
+    project_keys(trimmed).iter().any(|key| {
+        projects
+            .get(key)
+            .and_then(|entry| entry.get("hasTrustDialogAccepted"))
+            .and_then(|v| v.as_bool())
+            == Some(true)
+    })
+}
+
+/// Güven onayının hangi klasör için geçerli olacağını belirler.
+///
+/// Oturum başlatırken (`spawn`) boş/geçersiz klasör ev dizinine düşer; burada
+/// da aynı kural kullanılır ki yazılan anahtar spawn'ın yazdığıyla eşleşsin.
+fn trust_dir(cwd: &str) -> String {
+    let dir = cwd.trim();
+    if !dir.is_empty() && store::is_dir(dir) {
+        dir.to_string()
+    } else {
+        store::home().to_string_lossy().to_string()
+    }
+}
+
+/// Bu klasör Claude Code'da güvenilir işaretli mi?
+///
+/// Arayüz, yeni oturum açmadan önce bu durumla güven onayı penceresini
+/// gösterip göstermeyeceğine karar verir. Dosya okunamazsa `false` döner;
+/// bu durumda arayüz onayı sorar.
+pub fn is_trusted(cwd: &str) -> bool {
+    is_trusted_value(&read_config(), &trust_dir(cwd))
+}
+
+/// Kullanıcının açık onayıyla klasörü güvenilir işaretler.
+///
+/// Yalnızca `projects.<klasör>.hasTrustDialogAccepted` yazar;
+/// `hasCompletedOnboarding` gibi genel alanlara dokunmaz. Klasör zaten
+/// güvenilir işaretliyse dosya değiştirilmeden `true` döner.
+pub fn trust_folder(cwd: &str) -> bool {
+    let dir = trust_dir(cwd);
+    let mut root = read_config();
+    if !apply_trust(&mut root, &dir) {
+        // Değişiklik yok: ya zaten güvenilir işaretli ya da kök bozuk.
+        return is_trusted_value(&root, &dir);
+    }
+    if write_config(&root) {
+        install_log(&format!("onboarding: klasor guveni kullanici onayiyla yazildi ({dir})"));
+        true
+    } else {
+        false
+    }
 }
 
 /// `~/.claude.json` içeriğine onboarding ve dizin güveni alanlarını işler.
@@ -279,52 +432,22 @@ fn claude_config_path() -> PathBuf {
 /// Saf fonksiyon: dosya G/Ç yapmaz, yalnızca JSON değerini günceller. Dönüş
 /// değeri herhangi bir alan değiştiyse `true` olur.
 fn apply_onboarding(root: &mut serde_json::Value, cwd: &str) -> bool {
-    let Some(map) = root.as_object_mut() else {
-        return false;
-    };
     let mut changed = false;
 
     // Karşılama/tema adımları: bir kez tamamlandıysa tekrar sorulmaz.
-    if map.get("hasCompletedOnboarding").and_then(|v| v.as_bool()) != Some(true) {
-        map.insert("hasCompletedOnboarding".into(), serde_json::Value::Bool(true));
-        changed = true;
+    match root.as_object_mut() {
+        Some(map) => {
+            if map.get("hasCompletedOnboarding").and_then(|v| v.as_bool()) != Some(true) {
+                map.insert("hasCompletedOnboarding".into(), serde_json::Value::Bool(true));
+                changed = true;
+            }
+        }
+        None => return false,
     }
 
     // Yalnızca kullanıcının açıkça açtığı klasör için güven onayı.
-    let dir = cwd.trim();
-    if !dir.is_empty() {
-        // CLI, Windows'ta proje anahtarını ileri eğik çizgiyle tutar
-        // (ör. `C:/Users/ada/proje`). Eşleşmeyi garanti etmek için hem
-        // normalize edilmiş hem de ham biçim yazılır.
-        let normalized = if cfg!(windows) {
-            dir.replace('\\', "/")
-        } else {
-            dir.to_string()
-        };
-        let mut keys = vec![normalized];
-        if keys[0] != dir {
-            keys.push(dir.to_string());
-        }
-
-        let projects = map
-            .entry("projects")
-            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-        if let Some(projects) = projects.as_object_mut() {
-            for key in keys {
-                let entry = projects
-                    .entry(key)
-                    .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-                if let Some(entry) = entry.as_object_mut() {
-                    if entry.get("hasTrustDialogAccepted").and_then(|v| v.as_bool()) != Some(true) {
-                        entry.insert(
-                            "hasTrustDialogAccepted".into(),
-                            serde_json::Value::Bool(true),
-                        );
-                        changed = true;
-                    }
-                }
-            }
-        }
+    if apply_trust(root, cwd) {
+        changed = true;
     }
 
     changed
@@ -335,35 +458,15 @@ fn apply_onboarding(root: &mut serde_json::Value, cwd: &str) -> bool {
 /// Dönüş değeri dosya değiştirildiyse `true` olur. Dosya bozuksa veya
 /// yazılamazsa sessizce `false` döner; oturum yine başlatılır.
 pub fn ensure_onboarding(cwd: &str) -> bool {
-    let path = claude_config_path();
-    let mut root: serde_json::Value = match fs::read_to_string(&path) {
-        Ok(text) => match serde_json::from_str(&text) {
-            Ok(value) => value,
-            Err(_) => return false,
-        },
-        Err(_) => serde_json::Value::Object(serde_json::Map::new()),
-    };
-
+    let mut root = read_config();
     if !apply_onboarding(&mut root, cwd) {
         return false;
     }
-
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    match serde_json::to_string_pretty(&root) {
-        Ok(text) => {
-            let tmp = path.with_extension("json.dor-tmp");
-            if fs::write(&tmp, text).is_ok() {
-                if fs::rename(&tmp, &path).is_ok() {
-                    install_log(&format!("onboarding: guven onayi yazildi ({cwd})"));
-                    return true;
-                }
-                let _ = fs::remove_file(&tmp);
-            }
-            false
-        }
-        Err(_) => false,
+    if write_config(&root) {
+        install_log(&format!("onboarding: guven onayi yazildi ({cwd})"));
+        true
+    } else {
+        false
     }
 }
 
@@ -617,6 +720,92 @@ pub fn tool_detail(input: Option<&Value>) -> String {
         }
     }
     String::new()
+}
+
+/// Metni en fazla `limit` karaktere indirger; uzunsa sonuna `…` ekler.
+fn cap_chars(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        text.to_string()
+    } else {
+        format!("{}…", text.chars().take(limit).collect::<String>())
+    }
+}
+
+/// Canlı akıştaki `assistant` olayındaki araç çağrıları.
+///
+/// Her çağrı için (`tool_use_id`, araç adı, tek satırlık özet) döner.
+/// Sohbet penceresinde komut etkinliği olarak gösterilir; sonuç çıktısı
+/// `tool_result` olayıyla aynı `tool_use_id` üzerinden eşleştirilir.
+fn assistant_tool_calls(value: &Value) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    let Some(blocks) = value
+        .get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(|v| v.as_array())
+    else {
+        return out;
+    };
+    for block in blocks {
+        if block.get("type").and_then(|v| v.as_str()) != Some("tool_use") {
+            continue;
+        }
+        out.push((
+            block
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            block
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("araç")
+                .to_string(),
+            tool_detail(block.get("input")),
+        ));
+    }
+    out
+}
+
+/// Bir içerik bloğunun düz metni: ya doğrudan string ya da text blokları.
+fn block_text(content: &Value) -> String {
+    if let Some(text) = content.as_str() {
+        return text.to_string();
+    }
+    if let Some(blocks) = content.as_array() {
+        let texts: Vec<&str> = blocks
+            .iter()
+            .filter(|block| block.get("type").and_then(|v| v.as_str()) == Some("text"))
+            .filter_map(|block| block.get("text").and_then(|v| v.as_str()))
+            .collect();
+        return texts.join("\n");
+    }
+    String::new()
+}
+
+/// `user` olayındaki araç sonuçları: (`tool_use_id`, çıktı metni).
+fn tool_results(value: &Value) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Some(blocks) = value
+        .get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(|v| v.as_array())
+    else {
+        return out;
+    };
+    for block in blocks {
+        if block.get("type").and_then(|v| v.as_str()) != Some("tool_result") {
+            continue;
+        }
+        out.push((
+            block
+                .get("tool_use_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            block_text(block.get("content").unwrap_or(&Value::Null)),
+        ));
+    }
+    out
 }
 
 pub fn parse_transcript(path: &Path, limit: Option<usize>) -> Vec<Message> {
@@ -1297,8 +1486,9 @@ fn handle_stream_value(
             }
         }
         "assistant" => {
-            // Yalnızca tamamlanmış asistan metni gösterilir; araç çağrıları
-            // (terminal komutları dâhil) ekrana basılmaz.
+            // Tamamlanmış asistan metni gösterilir; ayrıca araç çağrıları
+            // (terminal komutları dâhil) sohbet penceresinde komut satırı
+            // olarak görünür — terminaldeki deneyimle aynı.
             let text = assistant_text(value);
             if !text.trim().is_empty() {
                 emit(
@@ -1312,6 +1502,37 @@ fn handle_stream_value(
                             .and_then(|m| m.get("model"))
                             .cloned()
                             .unwrap_or(Value::Null),
+                    }),
+                );
+            }
+            for (tool_use_id, name, detail) in assistant_tool_calls(value) {
+                emit(
+                    app,
+                    json!({
+                        "sessionId": sid,
+                        "kind": "tool",
+                        "toolUseId": tool_use_id,
+                        "name": name,
+                        "detail": detail,
+                    }),
+                );
+            }
+        }
+        "user" => {
+            // Araç sonuçları, komut satırının altında kısa çıktı olarak
+            // gösterilir. Kullanıcının kendi mesajı gönderildiği anda zaten
+            // ekrana yazılır; burada yalnızca tool_result blokları işlenir.
+            for (tool_use_id, text) in tool_results(value) {
+                if text.trim().is_empty() {
+                    continue;
+                }
+                emit(
+                    app,
+                    json!({
+                        "sessionId": sid,
+                        "kind": "tool_result",
+                        "toolUseId": tool_use_id,
+                        "text": cap_chars(&text, 400),
                     }),
                 );
             }
@@ -1379,6 +1600,14 @@ fn handle_control_request(
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default();
+        // AskUserQuestion: Claude'un seçenekli sorusu. Aynı izin kanalından
+        // gelir; arayüz seçenekleri buton olarak gösterir ve seçim
+        // `updatedInput.answers` ile terminalden seçilmiş gibi iletilir.
+        let questions = if tool == "AskUserQuestion" {
+            input.get("questions").cloned().unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
 
         if let Ok(mut guard) = runner.lock() {
             guard.pending.insert(
@@ -1400,6 +1629,7 @@ fn handle_control_request(
                 "detail": detail,
                 "input": input,
                 "suggestions": suggestions,
+                "questions": questions,
                 "blockedPath": request.get("blocked_path").cloned().unwrap_or(Value::Null),
             }),
         );
@@ -1420,13 +1650,15 @@ fn handle_control_request(
 }
 
 /// Onay ekranındaki kararı CLI'ye iletir.
-/// `decision`: `allow` (bir kez), `always` (önerilen izinlerle birlikte) veya `deny`.
+/// `decision`: `allow` (bir kez), `always` (önerilen izinlerle birlikte),
+/// `answer` (AskUserQuestion seçimi) veya `deny`.
 pub fn respond_permission(
     runners: &Runners,
     session_id: &str,
     request_id: &str,
     decision: &str,
     message: Option<String>,
+    answers: Option<Value>,
 ) -> Result<(), String> {
     let handle = runners
         .lock()
@@ -1445,6 +1677,16 @@ pub fn respond_permission(
     };
 
     let response = match decision {
+        // AskUserQuestion: seçilen seçenekler `updatedInput.answers` içinde
+        // soru metnine eşlenerek iletilir; CLI bunu terminalden seçilmiş
+        // gibi değerlendirir. `questions` olduğu gibi geri gönderilir.
+        "answer" => json!({
+            "behavior": "allow",
+            "updatedInput": {
+                "questions": input.get("questions").cloned().unwrap_or(Value::Null),
+                "answers": answers.unwrap_or(Value::Null),
+            }
+        }),
         "allow" => json!({"behavior": "allow", "updatedInput": input}),
         "always" => json!({
             "behavior": "allow",
@@ -1860,6 +2102,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn assistant_tool_calls_extract_name_and_detail() {
+        let value = serde_json::json!({
+            "type": "assistant",
+            "message": { "content": [
+                { "type": "text", "text": "Testleri çalıştırıyorum" },
+                { "type": "tool_use", "id": "t1", "name": "Bash", "input": { "command": "npm test" } }
+            ]}
+        });
+        let calls = assistant_tool_calls(&value);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "t1");
+        assert_eq!(calls[0].1, "Bash");
+        assert_eq!(calls[0].2, "npm test");
+    }
+
+    #[test]
+    fn tool_results_read_block_and_plain_content() {
+        let blocks = serde_json::json!({
+            "type": "user",
+            "message": { "content": [
+                { "type": "tool_result", "tool_use_id": "t1", "content": [
+                    { "type": "text", "text": "9 passed" }
+                ]},
+                { "type": "tool_result", "tool_use_id": "t2", "content": "0 failed" }
+            ]}
+        });
+        let results = tool_results(&blocks);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].0, "t1");
+        assert_eq!(results[0].1, "9 passed");
+        assert_eq!(results[1].0, "t2");
+        assert_eq!(results[1].1, "0 failed");
+    }
+
+    #[test]
+    fn cap_chars_truncates_long_text() {
+        assert_eq!(cap_chars("abc", 5), "abc");
+        assert_eq!(cap_chars("abcdef", 5), "abcde…");
+    }
+
+    #[test]
     fn onboarding_writes_completion_and_trust() {
         let mut root = serde_json::json!({ "numStartups": 1 });
         let cwd = if cfg!(windows) {
@@ -1899,6 +2182,59 @@ mod tests {
     fn onboarding_rejects_non_object_root() {
         let mut root = serde_json::json!([1, 2, 3]);
         assert!(!apply_onboarding(&mut root, "/tmp/x"));
+    }
+
+    #[test]
+    fn trust_roundtrip_is_idempotent() {
+        let mut root = serde_json::json!({});
+        let cwd = if cfg!(windows) {
+            r"C:\Users\ada\proje"
+        } else {
+            "/home/ada/proje"
+        };
+        assert!(!is_trusted_value(&root, cwd));
+        assert!(apply_trust(&mut root, cwd));
+        assert!(is_trusted_value(&root, cwd));
+        // İkinci çağrı değişiklik yapmamalı (idempotent).
+        assert!(!apply_trust(&mut root, cwd));
+    }
+
+    #[test]
+    fn trust_matches_normalized_key() {
+        if !cfg!(windows) {
+            return;
+        }
+        // Arayüz ileri eğik çizgiyle sorduğunda da ham biçimle yazıldığında da
+        // güvenilir görünmeli.
+        let mut root = serde_json::json!({});
+        assert!(apply_trust(&mut root, r"C:\Users\ada\proje"));
+        assert!(is_trusted_value(&root, "C:/Users/ada/proje"));
+    }
+
+    #[test]
+    fn trust_keeps_existing_projects() {
+        let mut root = serde_json::json!({
+            "projects": { "C:/baska": { "allowedTools": ["Bash"] } }
+        });
+        let before = root["projects"]["C:/baska"].clone();
+        let yeni = if cfg!(windows) { r"C:\yeni" } else { "/yeni" };
+        assert!(apply_trust(&mut root, yeni));
+        assert_eq!(root["projects"]["C:/baska"], before);
+        assert!(is_trusted_value(&root, yeni));
+    }
+
+    #[test]
+    fn trust_rejects_empty_and_non_object_root() {
+        let mut root = serde_json::json!([1]);
+        assert!(!apply_trust(&mut root, "/tmp/x"));
+        assert!(!is_trusted_value(&root, "/tmp/x"));
+        assert!(!apply_trust(&mut root, "   "));
+    }
+
+    #[test]
+    fn trust_false_without_projects_map() {
+        let root = serde_json::json!({ "hasCompletedOnboarding": true });
+        assert!(!is_trusted_value(&root, "/home/ada/proje"));
     }
 
     #[test]

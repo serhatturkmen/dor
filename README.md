@@ -200,18 +200,58 @@ kadar süreç bekler. `Durdur` seçilirse süreç stdin'iyle birlikte kapatılı
 > modunda dosya düzenlemeleri otomatik kabul edilir, ancak Bash gibi araçlar için
 > onay penceresi çıkar.
 
+#### Seçenekli sorular (AskUserQuestion)
+
+Claude bir soru sormak istediğinde `AskUserQuestion` aracını çağırır; bu da aynı
+`can_use_tool` kanalından gelir (`tool_name: "AskUserQuestion"`, sorular ve
+seçenekler `input.questions` içinde). Uygulama bunu terminaldeki soru kartının
+karşılığı olan bir pencereye çevirir:
+
+- Sorular ve seçenekler **buton olarak** gösterilir (etiket + açıklama).
+- Tek soru + tek seçimde butona basmak anında yanıtlar; çok sorulu/çok seçimli
+  akışlarda seçimler toplanır ve `Gönder` ile gönderilir. "Diğer" alanına
+  yazılan serbest metin de seçim yerine geçer.
+- Seçim, terminalden yapılmış gibi CLI'ye iletilir:
+  `{"behavior":"allow","updatedInput":{"questions":…,"answers":{"<soru>":"<seçim>"}}}`
+  (çok seçimde değer etiket dizisidir). `Vazgeç` denirse
+  `{"behavior":"deny","message":…}` gönderilir; Claude mesajı görür ve
+  alternatif yolla devam edebilir.
+- Şirket portalı ajanları otomatik çalıştığı için soruları yanıtlayamaz; bu
+  durumda istek açıklamalı reddedilir.
+
+#### Komut etkinliğinin sohbette görünmesi
+
+Claude'un çalıştırdığı araçlar (terminal komutları dâhil) sohbet penceresinde
+terminaldeki gibi görünür: araç adı + tek satırlık özet (ör. `⚙ Bash · npm test`)
+ve varsa katlanabilir kısa çıktı. Canlı akışta `tool_use` blokları `tool` olayı,
+`tool_result` blokları `tool_result` olayı olarak iletilir; geçmiş yüklenirken
+aynı bilgi transkriptten okunur. Kart önizlemesi de o anki komutu gösterir.
+
 #### İlk oturum (onboarding ve dizin güveni)
 
 Claude Code ilk açılışta karşılama ve "bu klasöre güveniyor musun?" onayı ister.
 Bu adımlar etkileşimli TUI akışının parçasıdır; başsız (`-p`) oturumlara
-ulaşmadığı için temiz bir makinede ilk oturum takılabilir. Uygulama, oturum
-başlamadan önce bunları `~/.claude.json` içine yazar:
+ulaşmadığı için temiz bir makinede ilk oturum takılabilir.
 
-- `hasCompletedOnboarding: true`
-- `projects[<çalışma klasörü>].hasTrustDialogAccepted: true`
+Güven onayı iki katmanlı çalışır:
 
-Güven onayı **yalnızca DOR'da açıkça seçilen çalışma klasörü** için yazılır;
-genel izin modeli gevşetilmez ve `bypassPermissions` açılmaz.
+1. **Uygulama içi soru:** Yeni bir oturum açılacak çalışma klasörü
+   `~/.claude.json` içinde güvenilir işaretli değilse (yeni klasör, terminalde
+   henüz `claude` çalıştırılmamış klasör) uygulama terminaldeki "hızlı güvenlik
+   kontrolü"nün kendi halini gösterir. Onaylanırsa
+   `projects[<çalışma klasörü>].hasTrustDialogAccepted: true` yazılır ve o
+   klasör için bir daha sorulmaz; reddedilirse oturum açılmaz.
+2. **Yedek otomatik yazım:** Oturum başlamadan hemen önce `spawn`,
+   `ensure_onboarding` ile eksik kalan alanları yazar:
+   - `hasCompletedOnboarding: true` (karşılama/tema adımları)
+   - `projects[<çalışma klasörü>].hasTrustDialogAccepted: true`
+
+   Bu, arayüzdeki sorunun geçemediği akışlarda (şirket portalının kendi
+   oluşturduğu klasörler, eski kartlar) başsız oturumun takılmaması içindir.
+
+Güven onayı **yalnızca çalışma klasörü** için yazılır; genel izin modeli
+gevşetilmez ve `bypassPermissions` açılmaz. Windows'ta proje anahtarı hem
+`C:/…` hem `C:\…` biçimiyle yazılır (CLI ileri eğik çizgiyi kullanır).
 
 `stream-json` çıktısındaki olaylar `runner://event` kanalıyla arayüze iletilir:
 
@@ -219,16 +259,19 @@ genel izin modeli gevşetilmez ve `bypassPermissions` açılmaz.
 |---|---|
 | `started` | süreç başladı |
 | `init` | model / izin modu bilgisi |
-| `permission_request` | arayüzde onay bekleyen araç izni (`requestId`, `tool`, `input`, `suggestions`) |
+| `tool` | Claude bir araç kullanıyor (`name`, `detail`, `toolUseId`) — sohbette komut satırı olarak görünür |
+| `tool_result` | aracın kısa çıktısı (`toolUseId` ile komut satırına eşleşir) |
+| `permission_request` | arayüzde onay bekleyen araç izni (`requestId`, `tool`, `input`, `suggestions`); AskUserQuestion ise `questions` da taşır |
 | `assistant` | tamamlanmış asistan mesajı (ekranda gösterilen sonuç) |
 | `result` | tur bitti (token kullanımı, maliyet) |
 | `retrying` | sağlayıcı geçici olarak dolu; oturum yeniden deneniyor |
 | `notice` | ölümcül olmayan uyarı (ör. CLI'nin kendi reddettiği izin); durumu değiştirmez |
 | `stderr` / `error` / `exit` | hata ve kapanış |
 
-Kısmi (token token) `delta` ve araç (`tool`) olayları arayüze gönderilmez; bu
-sayede yanıt üretilirken biriken metnin tamamı her parçada IPC'den geçmez ve
-sohbet penceresi sürekli yeniden çizilmez.
+Kısmi (token token) `delta` olayları arayüze gönderilmez; bu sayede yanıt
+üretilirken biriken metnin tamamı her parçada IPC'den geçmez ve sohbet penceresi
+sürekli yeniden çizilmez. Araç çağrıları ise özet hâlinde iletilir: komut tek
+satra indirilir, çıktısı 400 karakterle sınırlanır.
 
 ### Kart durumlarının eşitlenmesi
 

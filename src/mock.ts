@@ -313,7 +313,26 @@ export function respondDemoPermission(
 export function startDemoRun(sessionId: string, prompt: string, emit: (event: RunnerEvent) => void) {
   emit({ sessionId, kind: "started" });
   emit({ sessionId, kind: "init", model: "claude-opus-5-5" });
-  emit({ sessionId, kind: "tool", name: "Read", detail: "src/auth/middleware.ts" });
+  emit({
+    sessionId,
+    kind: "tool",
+    toolUseId: "demo-tool-1",
+    name: "Read",
+    detail: "src/auth/middleware.ts",
+  });
+  emit({
+    sessionId,
+    kind: "tool",
+    toolUseId: "demo-tool-2",
+    name: "Bash",
+    detail: "npm test",
+  });
+  emit({
+    sessionId,
+    kind: "tool_result",
+    toolUseId: "demo-tool-2",
+    text: "> dot-orkestraci@1.0.20 test\n> node --test tests/*.test.ts\n\n✔ tests 9\n✔ pass 9\n✔ fail 0",
+  });
 
   const companyRole = prompt.match(/\[DOT-COMPANY:([a-z]+)\]/)?.[1] || "";
   const reply = companyRole ? demoCompanyReply(companyRole) : DEMO_REPLY;

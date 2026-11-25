@@ -21,6 +21,21 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.21",
+    title: "Oturum penceresinde terminal deneyimi",
+    date: "Kasım 2026",
+    highlights: [
+      "Claude'un çalıştırdığı komutlar artık sohbet penceresinde terminaldeki gibi görünüyor: araç adı + komut (ör. ⚙ Bash · npm test) ve altında katlanabilir kısa çıktı. Kart önizlemesi de o anki komutu gösteriyor.",
+      "Claude seçenekli soru sorduğunda (AskUserQuestion) soru ve seçenekler uygulama içinde buton olarak çıkıyor; seçiminiz terminalden yapılmış gibi iletiliyor. Tek soruda butona basmak anında yanıtlıyor, “Diğer” alanına kendi cevabınızı yazabiliyorsunuz.",
+      "Yeni bir oturum açarken Claude Code'un terminalde sorduğu “bu klasöre güveniyor musun?” onayı artık uygulama içinde de soruluyor; onay vermeden oturum başlamıyor. Onay klasöre özgü kaydedilir ve bir daha sorulmaz.",
+    ],
+    notes: [
+      "Şirket portalı ajanları otomatik çalıştığı için seçenekli soruları yanıtlayamaz; bu istekler açıklamalı reddedilir ve ajan alternatif yolla devam eder.",
+      "Başsız oturumların takılmaması için otomatik onboarding yazımı yedek olarak korunuyor; bypassPermissions açılmaz.",
+      "Bu sürüm 1.0.20'nin üzerine bir davranış ve görünürlük yeniliğidir.",
+    ],
+  },
+  {
     version: "1.0.20",
     title: "Windows'ta ilk oturum onayı düzeltmesi",
     date: "Kasım 2026",

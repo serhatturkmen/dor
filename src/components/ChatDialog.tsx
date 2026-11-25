@@ -21,8 +21,14 @@ import { SlashMenu } from "./SlashMenu";
 import { applySlash, matchSlash, type SlashMatch } from "../slash";
 
 interface ChatItem {
-  role: "user" | "assistant" | "system" | "error";
+  role: "user" | "assistant" | "system" | "error" | "tool";
   text: string;
+  /** Araç adı (`tool` satırlarında, örn. `Bash`). */
+  name?: string;
+  /** Sonuç çıktısıyla eşleştirmek için araç çağrısı kimliği. */
+  toolUseId?: string;
+  /** Araç çağrısının kısa çıktısı (varsa). */
+  result?: string;
 }
 
 interface ChatDialogProps {
@@ -56,17 +62,21 @@ function RichText({ text }: { text: string }) {
 }
 
 function toItems(messages: Message[]): ChatItem[] {
-  return messages
-    .filter(
-      (message) =>
-        (message.role === "user" || message.role === "assistant" || message.role === "system") &&
-        // Yalnızca araç çağrısı içeren eski kayıtlar boş balon üretmesin.
-        message.text.trim() !== "",
-    )
-    .map((message) => ({
-      role: message.role,
-      text: message.text,
-    }));
+  const out: ChatItem[] = [];
+  for (const message of messages) {
+    if (message.role !== "user" && message.role !== "assistant" && message.role !== "system") {
+      continue;
+    }
+    if (message.text.trim() !== "") {
+      out.push({ role: message.role, text: message.text });
+    }
+    // Araç çağrıları (terminal komutları dâhil) sohbette komut satırı
+    // olarak görünür; yalnızca araç içeren kayıtlar boş balon üretmez.
+    for (const tool of message.tools || []) {
+      out.push({ role: "tool", text: tool.detail, name: tool.name });
+    }
+  }
+  return out;
 }
 
 function finalizeAssistant(prev: ChatItem[], text: string): ChatItem[] {
@@ -342,6 +352,35 @@ export function ChatDialog({
           setItems((prev) => finalizeAssistant(prev, event.text || ""));
           scrollToBottom();
           break;
+        case "tool":
+          // Claude bir araç kullanıyor (ör. Bash komutu): terminaldeki gibi
+          // sohbet akışında komut satırı olarak göster.
+          setItems((prev) => [
+            ...prev,
+            {
+              role: "tool",
+              text: event.detail || "",
+              name: event.name,
+              toolUseId: event.toolUseId,
+            },
+          ]);
+          scrollToBottom();
+          break;
+        case "tool_result": {
+          // Komutun kısa çıktısı, araç kimliği üzerinden satırına eklenir.
+          const output = (event.text || "").trim();
+          if (!output || !event.toolUseId) break;
+          setItems((prev) => {
+            const index = prev.findIndex(
+              (item) => item.role === "tool" && item.toolUseId === event.toolUseId,
+            );
+            if (index < 0) return prev;
+            const next = [...prev];
+            next[index] = { ...next[index], result: output };
+            return next;
+          });
+          break;
+        }
         case "retrying":
           setIsRunning(true);
           setStatusNote(event.text || "Model dolu; yeniden deneniyor…");
@@ -545,7 +584,22 @@ export function ChatDialog({
               </div>
             </div>
           ) : (
-            items.map((item, index) => (
+            items.map((item, index) =>
+              item.role === "tool" ? (
+                <div className="tool-row" key={index}>
+                  <span className="tool-glyph">⚙</span>
+                  <span className="tool-name">{item.name || "Araç"}</span>
+                  {item.text ? <code className="tool-detail">{item.text}</code> : null}
+                  {item.result ? (
+                    <details className="tool-result">
+                      <summary>çıktı</summary>
+                      <pre>
+                        <code>{item.result}</code>
+                      </pre>
+                    </details>
+                  ) : null}
+                </div>
+              ) : (
               <div className={`bubble-row ${item.role}`} key={index}>
                 <div className={`bubble ${item.role}`}>
                   <div className="bubble-role">{ROLE_LABEL[item.role] || item.role.toUpperCase()}</div>
@@ -589,7 +643,8 @@ export function ChatDialog({
                   ) : null}
                 </div>
               </div>
-            ))
+              )
+            )
           )}
           {isRunning ? (
             <div className="bubble-row assistant">

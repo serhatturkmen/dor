@@ -72,6 +72,8 @@ pub fn run() {
             commands::running_sessions,
             commands::session_activity,
             commands::load_history,
+            commands::folder_trusted,
+            commands::trust_folder,
             commands::discover_sessions,
             commands::usage_snapshot,
             commands::resolve_claude,

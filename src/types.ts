@@ -247,6 +247,20 @@ export interface ClaudeInstallStatus {
   logPath: string;
 }
 
+/** AskUserQuestion aracının bir seçeneği. */
+export interface QuestionOption {
+  label: string;
+  description?: string;
+}
+
+/** Claude'un AskUserQuestion aracıyla sorduğu soru. */
+export interface QuestionSpec {
+  question: string;
+  header?: string;
+  options: QuestionOption[];
+  multiSelect?: boolean;
+}
+
 /** Claude'un araç kullanmadan önce istediği izin. */
 export interface PermissionRequest {
   sessionId: string;
@@ -257,10 +271,12 @@ export interface PermissionRequest {
   blockedPath?: string;
   /** "Her zaman izin ver" için CLI'nin önerdiği kalıcı izinler. */
   suggestions: unknown[];
+  /** AskUserQuestion ise sorular ve seçenekleri. */
+  questions?: QuestionSpec[];
 }
 
 /** Onay ekranındaki karar. */
-export type PermissionDecision = "allow" | "always" | "deny";
+export type PermissionDecision = "allow" | "always" | "deny" | "answer";
 
 export interface RunnerEvent {
   sessionId: string;
@@ -269,6 +285,7 @@ export interface RunnerEvent {
     | "init"
     | "delta"
     | "tool"
+    | "tool_result"
     | "assistant"
     | "result"
     | "retrying"
@@ -294,4 +311,8 @@ export interface RunnerEvent {
   input?: unknown;
   suggestions?: unknown[];
   blockedPath?: string;
+  /** Araç çağrısını sonuç çıktısıyla eşleştirmek için kimlik. */
+  toolUseId?: string;
+  /** AskUserQuestion ise sorular ve seçenekleri. */
+  questions?: QuestionSpec[];
 }
