@@ -21,6 +21,8 @@ interface TopBarProps {
   onSettings: () => void;
   onUpdate: () => void;
   updatePhase: UpdatePhase;
+  /** İndirme yüzdesi (0–100); yoksa null. */
+  updatePercent?: number | null;
 }
 
 function UsageRing({ percent }: { percent: number }) {
@@ -53,7 +55,14 @@ function UsageRing({ percent }: { percent: number }) {
   );
 }
 
-export function TopBar({ usage, onNew, onSettings, onUpdate, updatePhase }: TopBarProps) {
+export function TopBar({
+  usage,
+  onNew,
+  onSettings,
+  onUpdate,
+  updatePhase,
+  updatePercent,
+}: TopBarProps) {
   const [clock, setClock] = useState(new Date());
 
   useEffect(() => {
@@ -179,15 +188,19 @@ export function TopBar({ usage, onNew, onSettings, onUpdate, updatePhase }: TopB
           disabled={updatePhase === "checking" || updatePhase === "updating"}
           title={
             updatePhase === "checking"
-              ? "GitHub kontrol ediliyor…"
+              ? "Güncelleme sunucusu kontrol ediliyor…"
               : updatePhase === "updating"
-                ? "Güncelleniyor…"
+                ? updatePercent != null
+                  ? `İndiriliyor… %${Math.round(updatePercent)}`
+                  : "Güncelleniyor…"
                 : updatePhase === "ready"
                   ? "Yeni sürüm hazır — indir ve kur"
                   : "Güncellemeyi kontrol et"
           }
         >
-          {updatePhase === "ready" || updatePhase === "updating" ? (
+          {updatePhase === "updating" && updatePercent != null ? (
+            <span className="update-percent">{Math.round(updatePercent)}%</span>
+          ) : updatePhase === "ready" || updatePhase === "updating" ? (
             <IconDownload size={17} />
           ) : (
             <IconRefresh size={17} />

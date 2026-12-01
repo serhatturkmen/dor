@@ -108,6 +108,8 @@ pub struct Settings {
     pub usage_refresh_s: u64,
     pub theme: String,
     pub update_mode: String,
+    /// Güvenli güncelleme sunucusunun HTTPS adresi (Tauri updater uç noktası).
+    pub update_server_url: String,
     /// Release modunda kullanılan `owner/repo` (yerel klon gerekmez).
     pub update_release_repo: String,
     pub update_git_dir: String,
@@ -144,6 +146,7 @@ impl Default for Settings {
             usage_refresh_s: 20,
             theme: "dark".into(),
             update_mode: "release".into(),
+            update_server_url: String::new(),
             update_release_repo: "DotTechProject/dor".into(),
             update_git_dir: String::new(),
             update_git_branch: "master".into(),

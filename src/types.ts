@@ -50,8 +50,10 @@ export interface Settings {
   dailyBudgetTokens: number;
   usageRefreshS: number;
   theme: "dark" | "light" | "system";
-  /** `release`: GitHub Releases'tan .deb indir; `git`: depodan çekip derle. */
+  /** `release`: güvenli güncelleme sunucusundan indir; `git`: depodan çekip derle. */
   updateMode: "off" | "release" | "git";
+  /** Güvenli güncelleme sunucusunun HTTPS adresi. */
+  updateServerUrl: string;
   /** Release modunda `owner/repo` (yerel klon gerekmez). */
   updateReleaseRepo: string;
   updateGitDir: string;
@@ -235,6 +237,21 @@ export interface UpdateCheck {
   git?: GitInfo | null;
   error: string;
   checkedAt: number;
+  /** Sunucunun bildirdiği SHA-256 (güvenli sunucu modu). */
+  sha256?: string;
+  size?: number;
+  /** `linux-x86_64` gibi platform anahtarı. */
+  target?: string;
+  arch?: string;
+  /** Yayın tarihi (RFC 3339). */
+  date?: string;
+}
+
+/** İndirme ilerlemesi (`updater-progress` olayı). */
+export interface UpdateProgress {
+  downloaded: number;
+  total: number | null;
+  percent: number | null;
 }
 
 /** Claude Code kurulumunun durumu (Ayarlar ve açılış bandı için). */

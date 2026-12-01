@@ -13,13 +13,15 @@
  *   * `src/releases.ts` kaydından release notu üretir
  *   * `v<sürüm>` etiketini oluşturup dal ile birlikte push eder
  *
- * Etiket push edilince `.github/workflows/release.yml` devreye girer, `.deb`
- * paketini derler ve GitHub Release'ine ekler. Böylece yerelde derleme ve
- * token gerekmez.
+ * Etiket push edilince `.github/workflows/release.yml` devreye girer; imzalı
+ * Windows/Linux güncelleme paketlerini, `.sig` imzalarını ve `SHA256SUMS.txt`
+ * üretip gizli release deposuna (`RELEASES_REPO`) yükler. Böylece yerelde
+ * derleme, private key veya GitHub token'ı gerekmez.
  *
  * Yerel alternatif (CI istemiyorsan):
  *   npm run release -- --local
- *   Yerelde derler, .deb'i yükler ve release'i token ile oluşturur.
+ *   Yerelde derler, paketi yükler ve release'i token ile oluşturur.
+ *   Not: yerel mod imza üretmez; son kullanıcı güncellemesi için CI kullanın.
  *   Token sırası: --token=… → GITHUB_TOKEN / GH_TOKEN → uygulama ayarları.
  *
  * Diğer bayraklar: --dry-run, --no-push, --force, --repo=owner/repo
@@ -266,7 +268,7 @@ async function main() {
     console.log(`  git tag -a ${tag} -m "Sürüm ${version}"`);
     console.log(`  git push origin ${branch}`);
     console.log(`  git push origin ${tag}`);
-    console.log("  → GitHub Actions .deb derleyip release'e ekleyecek.");
+    console.log("  → GitHub Actions güncelleme paketlerini derleyip release deposuna ekleyecek.");
     return;
   }
 

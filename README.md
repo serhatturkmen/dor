@@ -16,7 +16,7 @@ Dot Orkestraci Robot
 - **Üst şerit** — uygulama simgesi, saat/tarih, kalan kullanım oranı, toplam çıktı sayısı ve ayarlar.
 - **İçe aktarma** — `~/.claude/projects` altındaki mevcut oturumlar taranıp panoya eklenebilir.
 - **Silme** — kart menüsünden ya da sohbet penceresindeki çöp kutusundan: *Sadece panodan kaldır* (geçmiş korunur) veya *Geçmişiyle birlikte sil* (transkript dosyası da silinir, onay ister). Kartın sağ üstündeki çöp kutusu da onay penceresini açar.
-- **Güncelleme (GitHub Releases)** — sağ üstteki ↻ butonu yayınları kontrol edip en yüksek sürümü seçer; yeni sürüm varsa `.deb` paketi indirilip `pkexec` ile kurulur. Yerel git klonu, Rust veya npm gerekmez. Gizli depolar için repo okuma yetkili bir GitHub token'ı kullanılır. İsteğe bağlı olarak eski “git çek + derle” yöntemi de seçilebilir.
+- **Güvenli otomatik güncelleme** — uygulama açılışta veya ↻ düğmesiyle yeni sürümü kontrol eder. Paketler gizli GitHub Release'lerinden, GitHub token'ını yalnızca sunucuda tutan **Update API** üzerinden gelir; Tauri dijital imzası ve SHA-256 ile doğrulanır, indirme yüzdesi gösterilir ve kurulum sonrası uygulama yeniden başlar. Ayrıntı: [`docs/updates.md`](docs/updates.md).
 - **Türkçe arayüz**, koyu/açık tema.
 
 ## Kurulum
@@ -325,60 +325,57 @@ Sağlayıcı **Evren LLM** ise (`ANTHROPIC_BASE_URL` evren sunucusunu gösteriyo
 
 ## Güncelleme
 
-Varsayılan kaynak **GitHub Releases**'tır. Her sürüm için yayınlanan `.deb` paketi indirilip kurulur; depo çekilmez ve yerelde derleme yapılmaz. Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** doğrudan güncelleme akışını yürütür:
+Güncellemeler **Update API** üzerinden yapılır. İstemci GitHub'a doğrudan
+bağlanmaz; GitHub token'ı yalnızca sunucuda bulunur. Paketler Tauri'nin resmî
+updater eklentisiyle indirilir, dijital imza ve SHA-256 ile doğrulanır.
+
+Ayrıntılı kurulum, sunucu dağıtımı, GitHub Actions secret'ları, anahtar üretimi
+ve test adımları: [`docs/updates.md`](docs/updates.md).
+
+Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** güncelleme akışını yürütür:
 
 | Buton durumu | Görünüm | Tıklanınca |
 |---|---|---|
-| Boşta | ↻ ok | Yayın listesi sorgulanır ve en yüksek sürüm seçilir. |
+| Boşta | ↻ ok | Sunucudan son sürüm sorgulanır. |
 | Kontrol ediliyor | Yeşil dönen ok | — (kontrol bitene kadar kilitli) |
-| Güncelleme var | Yeşil indirme oku | `.deb` indirilir ve kurulur. |
-| Güncelleniyor | Yeşil, nabız atan indirme oku | — (kurulum bitene kadar kilitli) |
-
-Kontrol sonucu güncelleme yoksa buton ilk hâline (↻) döner. Sonuçlar ve hatalar pencere yerine kısa bildirim (toast) olarak gösterilir.
+| Güncelleme var | Yeşil indirme oku | Platform paketi indirilir, imza + SHA-256 doğrulanır ve kurulur. |
+| Güncelleniyor | Yüzde göstergesi | — (kurulum bitene kadar kilitli) |
 
 ### Ayarlar → Güncelleme
 
 | Alan | Açıklama |
 |---|---|
-| **Yöntem** | *GitHub Releases* (önerilen), *Git deposu* (eski yöntem) veya *Kapalı*. |
+| **Yöntem** | *Güvenli sunucu* (önerilen), *Geliştirici: Git deposu* veya *Kapalı*. |
 | **Açılışta kontrol et** | Uygulama açılırken bir kez sessizce kontrol edilir; güncelleme varsa buton indirme okuna dönüşür. |
-| **GitHub deposu** | Release modunda `owner/repo` (örn. `DotTechProject/dor`). Yerel klon gerekmez. |
-| **Depo klasörü / Dal** | Yalnızca git modunda kullanılır. |
-| **GitHub token** | Gizli depolarda release bilgisi ve `.deb` indirmesi için repo okuma yetkili bir token gerekir. |
+| **Sunucu adresi** | Update API'nin HTTPS adresi. Boşsa derleme/çalışma ortamındaki `DOT_UPDATE_SERVER` kullanılır. GitHub token'ı buraya girilmez. |
+| **Depo klasörü / Dal** | Yalnızca geliştirici git modunda kullanılır. |
 
 ### Release akışı
 
-1. **Kontrol** — `https://api.github.com/repos/<owner/repo>/releases` listesi alınır; taslak ve ön sürümler atlanır, en yüksek `tag_name` çalışan sürümle karşılaştırılır.
-2. **İndirme** — yayındaki `amd64` `.deb` paketi geçici dosyaya indirilir; dosyanın gerçek bir `.deb` olduğu doğrulanır.
-3. **Kurulum** — `pkexec apt-get install --reinstall` ile kurulur; ardından uygulama kendini yeniden başlatır.
-
-Token, curl yapılandırma dosyasıyla verilir; süreç argümanlarına yazılmaz.
-
-### Git modu (isteğe bağlı)
-
-Git modu seçilirse eski akış korunur: `git fetch` ile `origin/<dal>` karşılaştırılır, `git merge --ff-only` ile çekilir, `npm run app:build` ile derlenir ve `.deb` kurulur. Depo klasörü boşsa sırasıyla `DOT_ORKESTRACI_REPO` ortam değişkeni → çalışma klasörü → `~/.local/share/dot-orkestraci/repo` → derleme klasörü denenir. Bu makinede sudo olmadan derleme için `~/.local/sysroot/env.sh` varsa otomatik yüklenir.
+1. **Kontrol** — İstemci `https://<sunucu>/v1/update/<os>/<mimari>/<paket-türü>/<sürüm>` adresini sorgular. Sunucu gizli release deposunu okur, en yüksek kararlı sürümü seçer ve güncelleme yoksa `204` döner.
+2. **Doğrulama** — Sunucu platforma/mimariye uyan imzalı paketi ve `SHA256SUMS.txt` kaydını bulur; kısa ömürlü HMAC imzalı indirme adresi üretir.
+3. **İndirme** — Tauri paketi indirirken `<paket>.sig` imzasını doğrular. Rust ayrıca SHA-256 özetini karşılaştırır.
+4. **Kurulum** — Windows'ta NSIS, Linux'ta AppImage güncellemesi uygulanır; uygulama yeniden başlar.
 
 ### Sürüm yayınlama
 
-Her sürümde etiket ve GitHub Release'i otomatik oluşur:
-
 ```bash
-npm run version:bump 1.0.8   # beş dosyadaki sürümü birlikte günceller
-# src/releases.ts içine 1.0.8 kaydını ekle
-git add -A && git commit -m "Sürüm 1.0.8"
-npm run release               # v1.0.8 etiketini push eder
+npm run version:bump 1.0.21   # beş dosyadaki sürümü birlikte günceller
+# src/releases.ts içine 1.0.21 kaydını ekle
+git add -A && git commit -m "Sürüm 1.0.21"
+npm run release                # v1.0.21 etiketini push eder
 ```
 
-`npm run release` yalnızca etiketi oluşturup push eder; `.github/workflows/release.yml` tetiklenir, `.deb` paketini derler ve GitHub Release'ine ekler. Böylece yerelde derleme ve token gerekmez.
+`npm run release` yalnızca etiketi oluşturup push eder. CI imzalı `AppImage`,
+`deb`, NSIS `.exe` paketlerini, `.sig` dosyalarını ve `SHA256SUMS.txt` üretip
+gizli release deposuna yükler. Yerelde derleme, token veya private key gerekmez.
 
-CI istemiyorsan yerel mod:
+### Geliştirici git modu
 
-```bash
-npm run app:build
-GITHUB_TOKEN=ghp_… npm run release -- --local
-```
+Git modu yalnızca geliştirici içindir: `git fetch` → `git merge --ff-only` →
+`npm run app:build` → yerel paket kurulumu. Son kullanıcılar bu modu kullanmamalı
+ve GitHub token'ı dağıtılmamalıdır.
 
-Yerel mod paketi yükler ve release'i token ile oluşturur. `--dry-run` yalnızca yapılacakları yazdırır, `--no-push` etiketi yerelde bırakır.
 
 ### Sürüm notları penceresi
 
@@ -396,17 +393,6 @@ Notlar `src/releases.ts` içindeki `RELEASES` listesinde tutulur. Her değişikl
 ```
 
 Kayıt yoksa pencere açılmaz. Birden çok sürüm atlanmışsa (örn. 1.0.0 → 1.3.0) aradaki tüm notlar birlikte gösterilir. İlk kurulumda geçmiş notlar gösterilmez; çalışan sürüm sessizce damgalanır. `updateLastSeenVersion` alanı ilk kez eklendiğinde ise daha önce kullanılmış kurulumlar yalnızca çalışan sürümün notunu bir kez görür.
-
-### Gizli depo
-
-Depo GitHub'da gizliyse iki seçenek vardır:
-
-- **SSH (önerilen)** — `origin` adresi `git@github.com:DotTechProject/dor.git` ise ve `~/.ssh` altında yetkili anahtar varsa ek ayar gerekmez.
-- **Token** — GitHub'da *Settings → Developer settings → Personal access tokens* üzerinden depo okuma yetkili bir token oluştur (`repo` kapsamı veya fine-grained erişim). Ayarlar → Güncelleme → *GitHub token* alanına gir.
-
-Token HTTPS üzerinden `GIT_ASKPASS` ile kullanılır; komut satırına/süreç argümanlarına yazılmaz. `state.json` yalnızca sahibinin okuyabileceği `600` izinle saklanır. Token yalnızca `github.com` depoları için geçerlidir.
-
-Erişim hatasında buton ilk hâline döner ve “Depoya erişilemedi…” bildirimi gösterilir; SSH anahtarını veya token'ı kontrol et.
 
 ## Silme
 

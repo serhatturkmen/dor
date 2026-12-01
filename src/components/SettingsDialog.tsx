@@ -158,9 +158,11 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
           return;
         }
         if (draft.updateMode === "release") {
+          const sha = result.sha256 ? `\nSHA-256: ${result.sha256.slice(0, 16)}…` : "";
+          const target = result.target ? ` · ${result.target}` : "";
           setUpdateNote(
             result.available
-              ? `Yeni sürüm hazır: ${result.currentVersion} → ${result.latestVersion}.\n\n${result.notes}`
+              ? `Yeni sürüm hazır: ${result.currentVersion} → ${result.latestVersion}${target}.${sha}\n\n${result.notes}`
               : `Uygulama güncel (sürüm ${result.currentVersion}).`,
           );
           return;
@@ -672,14 +674,15 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       patch("updateMode", event.target.value as Settings["updateMode"])
                     }
                   >
-                    <option value="release">GitHub Releases — platform paketi indir (önerilen)</option>
-                    <option value="git">Git deposu — çek ve derle</option>
+                    <option value="release">Güvenli sunucu — imzalı güncelleme (önerilen)</option>
+                    <option value="git">Geliştirici: Git deposundan çek ve derle</option>
                     <option value="off">Kapalı</option>
                   </select>
                   <span className="field-hint">
-                      Release modunda yayındaki platform paketi indirilip kurulur;
-                      Windows'ta NSIS `*.exe`, Linux'ta `.deb` paketi.
-                    </span>
+                    Güvenli modda uygulama, gizli GitHub Release'lerine yalnızca Update API
+                    sunucusu üzerinden erişir. GitHub token'ı istemciye hiçbir zaman verilmez;
+                    paketler Tauri dijital imzası ve SHA-256 ile doğrulanır.
+                  </span>
                 </label>
                 <div className="switch-row">
                   <div>
@@ -696,21 +699,29 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               </section>
 
               <section className="settings-section">
-                <h4>Depo</h4>
+                <h4>{draft.updateMode === "release" ? "Update API" : "Geliştirici deposu"}</h4>
                 {draft.updateMode === "release" ? (
-                  <label className="field">
-                    <span className="field-label">GitHub deposu</span>
-                    <input
-                      className="input mono"
-                      value={draft.updateReleaseRepo}
-                      onChange={(event) => patch("updateReleaseRepo", event.target.value)}
-                      placeholder="owner/repo"
-                    />
-                    <span className="field-hint">
-                      Yayınlar bu depodan okunur (örn. DotTechProject/dor). Yerel git klonu
-                      gerekmez; boş bırakılırsa yerel origin adresinden çözülür.
-                    </span>
-                  </label>
+                  <>
+                    <label className="field">
+                      <span className="field-label">Sunucu adresi</span>
+                      <input
+                        className="input mono"
+                        value={draft.updateServerUrl ?? ""}
+                        onChange={(event) => patch("updateServerUrl", event.target.value)}
+                        placeholder="https://updates.example.com"
+                      />
+                      <span className="field-hint">
+                        Update API'nin HTTPS adresi. Boş bırakılırsa derleme/çalışma ortamındaki
+                        DOT_UPDATE_SERVER değeri kullanılır. GitHub kullanıcı adı, şifre veya
+                        token'ı buraya girilmez.
+                      </span>
+                    </label>
+                    <p className="field-hint">
+                      Sunucu, gizli release deposundan platforma uygun imzalı paketi seçer ve
+                      kısa ömürlü bir indirme adresi üretir. İstemci yalnızca bu sunucuyla
+                      konuşur.
+                    </p>
+                  </>
                 ) : (
                   <>
                     <label className="field">
@@ -732,8 +743,8 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                         </button>
                       </div>
                       <span className="field-hint">
-                        Boş bırakılırsa sırasıyla çalışma klasörü,
-                        ~/.local/share/dot-orkestraci/repo ve derleme klasörü denenir.
+                        Bu mod yalnızca geliştirici içindir. Boş bırakılırsa sırasıyla çalışma
+                        klasörü, ~/.local/share/dot-orkestraci/repo ve derleme klasörü denenir.
                       </span>
                     </label>
                     <label className="field">
@@ -748,33 +759,32 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                         Varsayılan master. Dal bulunamazsa sırasıyla master ve main denenir.
                       </span>
                     </label>
+                    <label className="field">
+                      <span className="field-label">Geliştirici GitHub token'ı (isteğe bağlı)</span>
+                      <input
+                        className="input mono"
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={draft.updateGitToken}
+                        onChange={(event) => patch("updateGitToken", event.target.value)}
+                        placeholder="ghp_… / github_pat_…"
+                      />
+                      <span className="field-hint">
+                        Yalnızca geliştirici git modu içindir; son kullanıcı güncellemelerinde
+                        kullanılmaz ve paketlere gömülmez.
+                      </span>
+                    </label>
                   </>
                 )}
-                <label className="field">
-                  <span className="field-label">GitHub token (gizli depo için)</span>
-                  <input
-                    className="input mono"
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={draft.updateGitToken}
-                    onChange={(event) => patch("updateGitToken", event.target.value)}
-                    placeholder="ghp_… / github_pat_…"
-                  />
-                  <span className="field-hint">
-                    Depo gizliyse release bilgisi ve .deb indirmesi için repo okuma yetkili bir
-                    token gerekir. Token yalnızca yerel state.json içinde (600 izin) saklanır ve
-                    süreç argümanlarına yazılmaz.
-                  </span>
-                </label>
               </section>
 
               <section className="settings-section">
                 <h4>Bakım</h4>
                 <p className="field-hint">
                   {draft.updateMode === "release"
-                    ? "“Güncellemeyi denetle” yayındaki son sürümü sorgular; “İndir ve kur” .deb paketini indirip kurar. Kurulum sırasında yönetici parolası istenir."
-                    : "“Derle ve kur”, seçili depo klasöründeki mevcut kodu derleyip .deb paketini kurar; sürüm numarası değişmese de çalışır. Kurulum sırasında yönetici parolası istenir."}
+                    ? "“Güncellemeyi denetle” sunucudan son sürümü sorgular; “İndir ve kur” paketi indirir, Tauri imzasını ve SHA-256 özetini doğrular, ardından kurar. Windows'ta NSIS, Linux'ta AppImage güncellemesi kullanılır."
+                    : "“Derle ve kur”, seçili depo klasöründeki mevcut kodu derleyip platform paketini kurar. Bu geliştirici yoludur; son kullanıcılar güvenli sunucu modunu kullanmalıdır."}
                 </p>
                 <div className="input-row">
                   <button

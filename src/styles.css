@@ -2648,6 +2648,14 @@ select.input {
   animation: pulse 1.2s ease-in-out infinite;
 }
 
+/* İndirme yüzdesi düğme içinde küçük ve okunur kalır. */
+.update-btn .update-percent {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
 .update-btn:disabled {
   cursor: default;
 }

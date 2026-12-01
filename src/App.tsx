@@ -9,6 +9,7 @@ import {
   fmtTokens,
   now,
   onRunnerEvent,
+  onUpdateProgress,
   shorten,
   uid,
 } from "./api";
@@ -177,6 +178,8 @@ export default function App() {
     resolve: (ok: boolean) => void;
   } | null>(null);
   const [updatePhase, setUpdatePhase] = useState<UpdatePhase>("idle");
+  /** Güvenli sunucu güncellemesinde indirme yüzdesi (0–100). */
+  const [updatePercent, setUpdatePercent] = useState<number | null>(null);
   /** Güncelleme sonrası gösterilecek sürüm notları (bir kez). */
   const [releaseNotes, setReleaseNotes] = useState<{
     version: string;
@@ -213,6 +216,27 @@ export default function App() {
     observer.observe(el);
     return () => observer.disconnect();
   }, [booted]);
+
+  // Güvenli sunucu güncellemesinin indirme ilerlemesi (Rust → arayüz).
+  useEffect(() => {
+    let alive = true;
+    let unlisten: (() => void) | null = null;
+    onUpdateProgress((progress) => {
+      const value = progress.percent;
+      setUpdatePercent(
+        typeof value === "number" ? Math.max(0, Math.min(100, value)) : null,
+      );
+    })
+      .then((fn) => {
+        if (alive) unlisten = fn;
+        else fn();
+      })
+      .catch((err) => console.warn("güncelleme ilerlemesi", err));
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, []);
 
   const saveTimer = useRef<number | null>(null);
   /** Son başarılı kayıt zamanı: yoğun akışta kayıt sürekli ertelenmesin. */
@@ -305,6 +329,7 @@ export default function App() {
 
       updateBusy.current = true;
       setUpdatePhase("checking");
+      setUpdatePercent(null);
       try {
         const result = await api.updateCheck(settings);
         if (result.error) {
@@ -337,14 +362,16 @@ export default function App() {
 
     updateBusy.current = true;
     setUpdatePhase("updating");
+    setUpdatePercent(0);
     showToast(
       settings.updateMode === "git"
         ? "Güncelleniyor… Derleme birkaç dakika sürebilir."
-        : "Güncelleniyor… Paket indirilip kurulacak.",
+        : "Güncelleniyor… Paket indirilip imza ve SHA-256 ile doğrulanacak.",
     );
     try {
       await api.updateApply(settings);
       setUpdatePhase("idle");
+      setUpdatePercent(100);
       showToast("Güncelleme kuruldu. Uygulama yeniden başlatılıyor…");
       window.setTimeout(() => {
         api.restartApp().catch(() => {
@@ -353,6 +380,7 @@ export default function App() {
       }, 1200);
     } catch (err) {
       setUpdatePhase("ready");
+      setUpdatePercent(null);
       showToast(`Güncelleme başarısız: ${String(err)}`, "error");
     } finally {
       updateBusy.current = false;
@@ -577,12 +605,13 @@ export default function App() {
           loaded.settings = { ...loaded.settings, snap: 32 };
         }
         // Güncelleme ayarlarını göç ettir.
-        // 1.0.7 öncesinde varsayılan git moduydu; artık GitHub Releases'tan
-        // .deb indirilir. `updateReleaseRepo` alanının yokluğu eski kaydı gösterir.
+        // Eski kurulumlarda güvenli sunucu adresi alanı yoktur; boş bırakılır
+        // (derleme/çalışma ortamındaki DOT_UPDATE_SERVER kullanılabilir).
         const rawSettings = loaded.settings as Settings & {
           updateMode?: string;
           updateGitToken?: string;
           updateReleaseRepo?: string;
+          updateServerUrl?: string;
         };
         const rawMode = String(rawSettings.updateMode ?? "");
         const rawBranch = String(rawSettings.updateGitBranch ?? "").trim();
@@ -592,7 +621,8 @@ export default function App() {
           rawMode === "manifest" ||
           rawBranch === "main" ||
           rawBranch === "" ||
-          typeof rawSettings.updateGitToken !== "string";
+          typeof rawSettings.updateGitToken !== "string" ||
+          typeof rawSettings.updateServerUrl !== "string";
         if (updateMigrated) {
           loaded.settings = {
             ...loaded.settings,
@@ -604,6 +634,10 @@ export default function App() {
                   : rawMode === "git"
                     ? "git"
                     : "release",
+            updateServerUrl:
+              typeof rawSettings.updateServerUrl === "string"
+                ? rawSettings.updateServerUrl
+                : "",
             updateReleaseRepo:
               typeof rawSettings.updateReleaseRepo === "string"
                 ? rawSettings.updateReleaseRepo
@@ -2283,6 +2317,7 @@ export default function App() {
         onSettings={() => setModal("settings")}
         onUpdate={handleUpdateClick}
         updatePhase={updatePhase}
+        updatePercent={updatePercent}
       />
 
       <PageBar

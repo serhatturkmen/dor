@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import {
   demoDiscovered,
@@ -20,6 +21,7 @@ import type {
   SpeechClip,
   TerminalResult,
   UpdateCheck,
+  UpdateProgress,
   UsageSnapshot,
 } from "./types";
 import type { SessionActivity } from "./sync";
@@ -293,6 +295,14 @@ export const api = {
     return invoke<boolean>("trust_folder", { cwd });
   },
 };
+
+/** İndirme ilerlemesini dinler; tarayıcı önizlemesinde sessizce boş döner. */
+export function onUpdateProgress(
+  handler: (progress: UpdateProgress) => void,
+): Promise<UnlistenFn> {
+  if (!IS_TAURI) return Promise.resolve(() => {});
+  return listen<UpdateProgress>("updater-progress", (event) => handler(event.payload));
+}
 
 /** Tarayıcı demosunda PO'nun ürettiği örnek görev listesi. */
 const DEMO_TASKS = `# Görevler
