@@ -22,8 +22,10 @@ if (!config.publicBaseUrl) {
   console.warn(
     "! PUBLIC_BASE_URL tanımlı değil; indirme adresleri isteğin Host başlığından üretilecek.",
   );
-} else if (!config.publicBaseUrl.startsWith("https://") && process.env.NODE_ENV === "production") {
-  console.warn("! PUBLIC_BASE_URL https değil; üretimde TLS kullanın.");
+} else if (!config.publicBaseUrl.startsWith("https://")) {
+  console.warn(
+    "! PUBLIC_BASE_URL HTTP; bu yalnızca yerel geliştirme içindir. Üretimde HTTPS kullanın.",
+  );
 }
 
 const github = new GitHubClient({

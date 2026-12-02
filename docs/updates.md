@@ -45,7 +45,7 @@ Gizli GitHub Release deposu
 8. Rust ayrıca indirilen baytların SHA-256'sını sunucunun bildirdiği değerle
    karşılaştırır. Uyuşmazsa kurulum yapılmaz.
 9. `Update::install` imzayı bir kez daha doğrular ve kurulumu başlatır.
-10. Windows'ta NSIS kurulumu uygulamayı kapatıp yeniden açar; Linux'ta kurulum
+10. Windows'ta NSIS/MSI kurulumu uygulamayı kapatıp yeniden açar; Linux'ta kurulum
     sonrası uygulama yeniden başlatılır.
 
 SHA-256 tek başına güven kaynağı değildir; dijital imzanın yerine geçmez.
@@ -90,7 +90,7 @@ Depo → **Settings → Secrets and variables → Actions**:
 | Ad | İçerik |
 |---|---|
 | `UPDATE_SERVER_URL` | Update API'nin dış HTTPS adresi, örn. `https://updates.ornek.com`. Derleme sırasında uygulamaya gömülür; Ayarlar'daki alan boşsa bu kullanılır. |
-| `RELEASES_REPO` | Release deposu `owner/repo`. Boşsa kaynak depo kullanılır. |
+| `RELEASES_REPO` | Release deposu `owner/repo`. Boşsa kaynak depo kullanılır. Ayrı ve **private** bir depo kullanacaksanız depoda en az bir commit (ör. boş bir `README.md`) bulunmalıdır; aksi hâlde GitHub etiket oluşturamaz. |
 
 `UPDATE_SERVER_URL` verilmezse uygulama çalışma zamanında Ayarlar → Güncelleme →
 Sunucu adresi alanından okur. Bu alan da boşsa kontrol anlaşılır bir hata verir.
@@ -167,7 +167,7 @@ indirme sırasında `403`, eksik SHA-256 `503` olur.
 
 CI şunları yapar:
 
-- Ubuntu'da `AppImage` + `deb`, Windows'ta `NSIS` derler.
+- Ubuntu'da `AppImage` + `deb`, Windows'ta `NSIS` + `MSI` derler.
 - `TAURI_SIGNING_PRIVATE_KEY` ile her paket için `.sig` imzası üretir.
   Uygulama ikilisi her paket türü için ayrıca "bundle type" bilgisiyle
   damgalanır; istemci doğru paket türünü ister.
@@ -192,6 +192,17 @@ sonrası en geç bir dakika içinde görünür.
 > npm run tauri build -- --bundles appimage,deb \
 >   --config src-tauri/tauri.updater.conf.json
 > ```
+>
+> `npm run release -- --local` da imzalı derleme yapar; paketlerle birlikte
+> `.sig` imzalarını ve `SHA256SUMS.txt` dosyasını yükler. `TAURI_SIGNING_PRIVATE_KEY`
+> tanımlı değilse veya `.sig` üretilmezse release oluşturulmaz. Yerel mod yalnızca
+> üzerinde çalıştığınız platformun paketlerini ürettiği için release'i varsayılan
+> olarak **ön sürüm (prerelease)** işaretler; kararlı kanal bunu görmez. Kararlı
+> yayın için `--stable` ekleyin, ancak eksik platform paketleri oluşacağından
+> üretimde CI kullanın. Etiket push edildiğinde CI de tetiklenir; yalnızca yerel
+> yayın istiyorsanız `--no-push` ekleyin. Release deposu kaynak depodan farklıysa
+> `--repo=owner/private-releases` vermeyi unutmayın (sunucudaki `GITHUB_REPO` ile
+> aynı olmalı).
 
 ## 5. Uygulama tarafı
 

@@ -12,6 +12,7 @@
 import http from "node:http";
 import { pipeline } from "node:stream/promises";
 
+import { GitHubError } from "./github.mjs";
 import { resolveBundle, selectAsset, supportedTarget } from "./releases.mjs";
 import { signDownload, verifyDownload } from "./signing.mjs";
 import { compareVersions, parseVersion } from "./version.mjs";
@@ -104,6 +105,15 @@ function isUpdaterAssetName(name) {
   );
 }
 
+/** Bozuk yüzde kodlamasını 502 yerine 400 olarak raporlar. */
+function decodePathSegment(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new HttpError(400, "INVALID_PATH", "Geçersiz URL kodlaması");
+  }
+}
+
 /** Tauri dinamik updater yanıtını üretir (yeni sürüm yoksa null). */
 export async function buildUpdateMetadata({ service, config, target, arch, bundle, currentVersion, requestBaseUrl, now = Math.floor(Date.now() / 1000) }) {
   if (!supportedTarget(target, arch)) {
@@ -138,7 +148,14 @@ export async function buildUpdateMetadata({ service, config, target, arch, bundl
   const [signature, checksums] = await Promise.all([
     service.signatureFor(latest, asset),
     service.checksumsFor(latest),
-  ]);
+  ]).catch((error) => {
+    // İmza veya SHA-256 listesi eksikse bu bir yapılandırma/release sorunudur;
+    // istemciye 502 yerine anlaşılır bir 503 döndür.
+    if (error instanceof GitHubError) {
+      throw new HttpError(503, "METADATA_UNAVAILABLE", error.message);
+    }
+    throw error;
+  });
   const sha256 = checksums.get(asset.name);
   if (!sha256) {
     throw new HttpError(
@@ -205,10 +222,10 @@ export function createServer({ config, service, logger = console, rateLimit = tr
         if (rateLimit && !allowRequest(`u:${ip}`)) {
           throw new HttpError(429, "RATE_LIMITED", "Çok fazla istek");
         }
-        const target = decodeURIComponent(updateMatch[1]);
-        const arch = decodeURIComponent(updateMatch[2]);
-        const bundle = decodeURIComponent(updateMatch[3]);
-        const currentVersion = decodeURIComponent(updateMatch[4]);
+        const target = decodePathSegment(updateMatch[1]);
+        const arch = decodePathSegment(updateMatch[2]);
+        const bundle = decodePathSegment(updateMatch[3]);
+        const currentVersion = decodePathSegment(updateMatch[4]);
         const payload = await buildUpdateMetadata({
           service,
           config,
@@ -267,7 +284,6 @@ export function createServer({ config, service, logger = console, rateLimit = tr
           "X-Content-Type-Options": "nosniff",
           "Content-Disposition": `attachment; filename="${found.asset.name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "")}"; filename*=UTF-8''${encodeURIComponent(found.asset.name)}`,
         };
-        if (found.asset.size > 0) headers["Content-Length"] = String(found.asset.size);
 
         try {
           const checksums = await service.checksumsFor(found.release);
@@ -279,7 +295,14 @@ export function createServer({ config, service, logger = console, rateLimit = tr
           logger.warn?.(`checksum header atlandı: ${error.message}`);
         }
 
-        const { stream } = await service.openAsset(assetId);
+        const { stream, contentLength } = await service.openAsset(found);
+        // Content-Length, GitHub'ın varlık meta verisinden değil gerçek
+        // yanıttan alınır; ikisi farklıysa istemci eksik/fazla bayt okumasın.
+        const length = Number(contentLength ?? found.asset.size);
+        if (Number.isInteger(length) && length > 0) {
+          headers["Content-Length"] = String(length);
+        }
+
         res.writeHead(200, headers);
         try {
           await pipeline(stream, res);

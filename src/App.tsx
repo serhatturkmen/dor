@@ -316,7 +316,7 @@ export default function App() {
     }
   }, [claudeRetrying, refreshClaudeStatus, showToast]);
 
-  /** GitHub'dan güncelleme var mı diye bakar; butonun yeşil dönmesini yönetir. */
+  /** Güncelleme var mı diye bakar; butonun yeşil dönmesini yönetir. */
   const checkForUpdate = useCallback(
     async (options?: { settings?: Settings; silent?: boolean }) => {
       const settings = options?.settings ?? stateRef.current?.settings;
@@ -355,7 +355,7 @@ export default function App() {
     [showToast],
   );
 
-  /** Release modunda .deb indirir; git modunda çekip derler ve kurar. */
+  /** Release modunda imzalı paketi indirir; git modunda çekip derler ve kurar. */
   const installUpdate = useCallback(async () => {
     const settings = stateRef.current?.settings;
     if (!settings || updateBusy.current) return;

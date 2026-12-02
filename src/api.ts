@@ -272,7 +272,7 @@ export const api = {
   updateApply: async (settings: Settings): Promise<string> => {
     if (!IS_TAURI) {
       await new Promise((resolve) => window.setTimeout(resolve, 1600));
-      return "Demo: GitHub'dan çekildi, derlendi ve kuruldu sayılır.";
+      return "Demo: paket indirildi, imza ve SHA-256 doğrulandı, kuruldu sayılır.";
     }
     return invoke<string>("update_apply", { settings });
   },

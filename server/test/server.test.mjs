@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import { after, before, test } from "node:test";
 
 import { compareVersions, isNewer, parseVersion } from "../src/version.mjs";
+import { GitHubError } from "../src/github.mjs";
 import { parseChecksums, resolveBundle, selectAsset, supportedTarget } from "../src/releases.mjs";
 import { signDownload, verifyDownload } from "../src/signing.mjs";
 import { createServer } from "../src/server.mjs";
@@ -13,6 +14,8 @@ const SIGNATURE = { id: 12, name: `${APPIMAGE.name}.sig`, size: 80 };
 const CHECKSUMS = { id: 13, name: "SHA256SUMS.txt", size: 90 };
 const SETUP = { id: 21, name: "Dot Orkestraci Robot_1.2.0_x64-setup.exe", size: 7 };
 const SETUP_SIG = { id: 22, name: `${SETUP.name}.sig`, size: 80 };
+const MSI = { id: 23, name: "Dot Orkestraci Robot_1.2.0_x64_en-US.msi", size: 8 };
+const MSI_SIG = { id: 24, name: `${MSI.name}.sig`, size: 80 };
 const UNISIGNED = { id: 31, name: "Dot Orkestraci Robot_1.2.0_amd64.deb", size: 9 };
 const SIGNED_DEB = { id: 41, name: "Dot Orkestraci Robot_1.2.0_amd64.deb", size: 9 };
 const SIGNED_DEB_SIG = { id: 42, name: `${SIGNED_DEB.name}.sig`, size: 80 };
@@ -25,7 +28,7 @@ const release = {
   version: "1.2.0",
   notes: "Sürüm notları",
   publishedAt: "2026-11-01T00:00:00Z",
-  assets: [APPIMAGE, SIGNATURE, CHECKSUMS, SETUP, SETUP_SIG, UNISIGNED],
+  assets: [APPIMAGE, SIGNATURE, CHECKSUMS, SETUP, SETUP_SIG, MSI, MSI_SIG, UNISIGNED],
 };
 
 const config = {
@@ -47,10 +50,11 @@ function fakeService(overrides = {}) {
       new Map([
         [APPIMAGE.name, SHA],
         [SETUP.name, SHA],
+        [MSI.name, SHA],
         [UNISIGNED.name, SHA],
       ]),
     assetById: async (id) => {
-      const asset = [APPIMAGE, SETUP, UNISIGNED].find((item) => item.id === Number(id));
+      const asset = [APPIMAGE, SETUP, MSI, UNISIGNED].find((item) => item.id === Number(id));
       return asset ? { release, asset } : null;
     },
     openAsset: async () => ({ stream: Readable.from(BODY), contentLength: String(BODY.length) }),
@@ -92,6 +96,7 @@ test("bundle türü çözümlemesi", () => {
 test("doğru platform paketi seçilir", () => {
   assert.equal(selectAsset(release.assets, "linux", "x86_64")?.name, APPIMAGE.name);
   assert.equal(selectAsset(release.assets, "windows", "x86_64")?.name, SETUP.name);
+  assert.equal(selectAsset(release.assets, "windows", "x86_64", "msi")?.name, MSI.name);
   assert.equal(selectAsset(release.assets, "linux", "aarch64"), null);
   // İmzasız paket asla seçilmez: .deb var ama .deb.sig yok.
   assert.equal(selectAsset(release.assets, "linux", "x86_64", "deb"), null);
@@ -201,6 +206,33 @@ test("geçersiz sürüm reddedilir", async () => {
   assert.equal(response.status, 400);
 });
 
+test("bozuk URL kodlaması 400 döner", async () => {
+  const response = await fetch(`${base}/v1/update/linux/x86_64/appimage/%E0%A4%A`);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "INVALID_PATH");
+});
+
+test("indirme Content-Length değeri gerçek yanıttan alınır", async () => {
+  const oversized = { ...APPIMAGE, size: 999 };
+  const service = fakeService({
+    assetById: async () => ({ release, asset: oversized }),
+    openAsset: async () => ({
+      stream: Readable.from(BODY),
+      contentLength: String(BODY.length),
+    }),
+  });
+  const isolated = createServer({ config, service, logger: silentLogger, rateLimit: false });
+  await new Promise((resolve) => isolated.listen(0, "127.0.0.1", resolve));
+  const port = isolated.address().port;
+  const meta = await (
+    await fetch(`http://127.0.0.1:${port}${u("linux", "x86_64", "appimage", "1.0.0")}`)
+  ).json();
+  const response = await fetch(meta.url);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-length"), String(BODY.length));
+  await new Promise((resolve) => isolated.close(resolve));
+});
+
 test("imzalı adresten indirme ve SHA-256 başlığı", async () => {
   const meta = await (
     await fetch(`${base}${u("linux", "x86_64", "appimage", "1.0.0")}`)
@@ -240,6 +272,23 @@ test("SHA-256 kaydı yoksa güncelleme sunulmaz", async () => {
     `http://127.0.0.1:${port}${u("linux", "x86_64", "appimage", "1.0.0")}`,
   );
   assert.equal(response.status, 503);
+  await new Promise((resolve) => isolated.close(resolve));
+});
+
+test("GitHub kaynaklı eksik metadata 503 döner", async () => {
+  const service = fakeService({
+    checksumsFor: async () => {
+      throw new GitHubError("SHA256SUMS.txt release içinde yok", 503);
+    },
+  });
+  const isolated = createServer({ config, service, logger: silentLogger, rateLimit: false });
+  await new Promise((resolve) => isolated.listen(0, "127.0.0.1", resolve));
+  const port = isolated.address().port;
+  const response = await fetch(
+    `http://127.0.0.1:${port}${u("linux", "x86_64", "appimage", "1.0.0")}`,
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "METADATA_UNAVAILABLE");
   await new Promise((resolve) => isolated.close(resolve));
 });
 

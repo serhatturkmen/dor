@@ -34,6 +34,15 @@ pub const PROGRESS_EVENT: &str = "updater-progress";
 /// imza doğrulamasından geçemez.
 const PLACEHOLDER_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdFRTQ4NDNCM0M0NTExOEEKUldTS0VVVThPNFRrZm14MjZXSXFabUxPK1NwSlQrRmNEaktreXJ5OHE2Zy81UlRBblhaUTdKTXMK";
 
+/// Güncelleme kontrolü için üst sınır. Tauri eklentisinin varsayılanı zaman
+/// aşımısızdır; yanıt vermeyen sunucu arayüzü "denetleniyor" durumunda
+/// bırakabilir.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Paket indirme için üst sınır. Yavaş bağlantılarda büyük paketler için
+/// kontrol süresinden daha uzun tutulur.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressPayload {
@@ -67,16 +76,53 @@ fn expected_platform() -> (&'static str, &'static str) {
     (os, std::env::consts::ARCH)
 }
 
+/// Uygulamanın kurulu olduğu paket türü (`nsis`, `msi`, `appimage`, `deb`, ...).
+///
+/// Ham `target/release` ikilisinde Tauri bu bilgiyi taşımaz; o durumda `None`
+/// döner ve paket türü karşılaştırması atlanır.
+fn expected_bundle() -> Option<String> {
+    tauri::utils::platform::bundle_type().map(|bundle| bundle.to_string())
+}
+
+/// Sunucunun bildirdiği paket türünü istemcininkiyle karşılaştırır.
+fn bundle_matches(expected: Option<&str>, actual: &str) -> Result<(), String> {
+    if actual.is_empty() {
+        return Err("Güncelleme sunucusu paket türü bilgisini göndermedi".into());
+    }
+    if let Some(expected) = expected {
+        if actual != expected {
+            return Err(format!(
+                "Yanlış paket türü: sunucu {actual}, istemci {expected} bekliyor"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// İndirme yolunun `/v1/download` uç noktasına ait olduğunu doğrular.
+///
+/// Ters proxy altında yol öneki olabileceği için `ends_with` kullanılır;
+/// böylece `/v1/downloads` gibi farklı bir uç nokta kabul edilmez.
+fn is_download_path(path: &str) -> bool {
+    path == "/v1/download" || path.ends_with("/v1/download")
+}
+
 /// Sunucu adresini ayarlardan veya derleme/çalışma ortamından çözer.
 ///
 /// Öncelik: Ayarlar → ortam değişkeni → derleme zamanı değişkeni.
 fn server_base(settings: &Settings) -> Result<String, String> {
     let mut raw = settings.update_server_url.trim().to_string();
     if raw.is_empty() {
-        raw = std::env::var("DOT_UPDATE_SERVER").unwrap_or_default().trim().to_string();
+        raw = std::env::var("DOT_UPDATE_SERVER")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
     }
     if raw.is_empty() {
-        raw = option_env!("DOT_UPDATE_SERVER").unwrap_or("").trim().to_string();
+        raw = option_env!("DOT_UPDATE_SERVER")
+            .unwrap_or("")
+            .trim()
+            .to_string();
     }
     if raw.is_empty() {
         return Err(
@@ -124,12 +170,15 @@ fn is_https_or_debug_local(url: &Url) -> bool {
     if !cfg!(debug_assertions) || url.scheme() != "http" {
         return false;
     }
-    matches!(url.host_str(), Some("localhost") | Some("127.0.0.1") | Some("::1"))
+    matches!(
+        url.host_str(),
+        Some("localhost") | Some("127.0.0.1") | Some("::1")
+    )
 }
 
 fn friendly_error(error: &str) -> String {
     let lower = error.to_lowercase();
-    if lower.contains("insecure") || lower.contains("https") {
+    if lower.contains("insecure") || lower.contains("secure protocol") {
         return format!("Güncelleme sunucusu güvenli bağlantı (HTTPS) gerektiriyor: {error}");
     }
     if lower.contains("dns")
@@ -179,11 +228,21 @@ fn validate_metadata(update: &Update, endpoint: &Url) -> Result<AvailableUpdate,
     if raw
         .get("version")
         .and_then(|value| value.as_str())
-        .map(|value| value.trim_start_matches(['v', 'V']) != update.version.trim_start_matches(['v', 'V']))
+        .map(|value| {
+            value.trim_start_matches(['v', 'V']) != update.version.trim_start_matches(['v', 'V'])
+        })
         .unwrap_or(false)
     {
         return Err("Güncelleme sürümü ile meta veri sürümü uyuşmuyor".into());
     }
+
+    let bundle = raw
+        .get("bundle")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    bundle_matches(expected_bundle().as_deref(), &bundle)?;
 
     if update.signature.trim().is_empty() {
         return Err("Güncelleme paketinin dijital imzası yok".into());
@@ -199,11 +258,14 @@ fn validate_metadata(update: &Update, endpoint: &Url) -> Result<AvailableUpdate,
     {
         return Err("Güncelleme paketi farklı bir sunucudan indirilemez".into());
     }
-    if !download.path().contains("/v1/download") {
+    if !is_download_path(download.path()) {
         return Err("Güncelleme indirme adresi beklenen uç noktaya ait değil".into());
     }
 
-    let size = raw.get("size").and_then(|value| value.as_u64()).unwrap_or(0);
+    let size = raw
+        .get("size")
+        .and_then(|value| value.as_u64())
+        .unwrap_or(0);
     let date = update
         .date
         .map(|value| value.to_string())
@@ -223,6 +285,7 @@ fn validate_metadata(update: &Update, endpoint: &Url) -> Result<AvailableUpdate,
 async fn checked_update(
     app: &AppHandle,
     settings: &Settings,
+    timeout: Duration,
 ) -> Result<Option<(Update, Url, AvailableUpdate)>, String> {
     let pubkey = app
         .config()
@@ -252,6 +315,7 @@ async fn checked_update(
         .updater_builder()
         .endpoints(vec![endpoint.clone()])
         .map_err(|err| friendly_error(&err.to_string()))?
+        .timeout(timeout)
         .build()
         .map_err(|err| friendly_error(&err.to_string()))?;
 
@@ -270,8 +334,13 @@ async fn checked_update(
 }
 
 /// Yeni sürüm var mı? Ağ isteği yapar; arayüz iş parçacığı dışında çağrılmalı.
-pub async fn check(app: &AppHandle, settings: &Settings) -> Result<Option<AvailableUpdate>, String> {
-    Ok(checked_update(app, settings).await?.map(|(_, _, meta)| meta))
+pub async fn check(
+    app: &AppHandle,
+    settings: &Settings,
+) -> Result<Option<AvailableUpdate>, String> {
+    Ok(checked_update(app, settings, CHECK_TIMEOUT)
+        .await?
+        .map(|(_, _, meta)| meta))
 }
 
 /// Paketi indirir, imzayı ve SHA-256'yı doğrular, kurar.
@@ -279,7 +348,8 @@ pub async fn check(app: &AppHandle, settings: &Settings) -> Result<Option<Availa
 /// Windows'ta eklenti kurulumu başlatıp uygulamayı kapatır. Linux'ta kurulum
 /// tamamlanır; yeni sürümün açılması için arayüz `app_restart` çağırır.
 pub async fn install(app: &AppHandle, settings: &Settings) -> Result<String, String> {
-    let Some((update, _endpoint, meta)) = checked_update(app, settings).await? else {
+    let Some((update, _endpoint, meta)) = checked_update(app, settings, DOWNLOAD_TIMEOUT).await?
+    else {
         return Ok(format!(
             "Zaten güncel: v{}. Güncelleme kurulmadı.",
             update_current_version()
@@ -384,5 +454,35 @@ mod tests {
         assert!(!is_https_or_debug_local(&plain));
         let local = Url::parse("http://127.0.0.1:8787/v1/download").unwrap();
         assert_eq!(is_https_or_debug_local(&local), cfg!(debug_assertions));
+    }
+
+    #[test]
+    fn download_path_is_exact_endpoint() {
+        assert!(is_download_path("/v1/download"));
+        assert!(is_download_path("/updates/v1/download"));
+        assert!(!is_download_path("/v1/downloads"));
+        assert!(!is_download_path("/v1/download/extra"));
+    }
+
+    #[test]
+    fn bundle_type_must_match() {
+        assert!(bundle_matches(Some("appimage"), "appimage").is_ok());
+        assert!(bundle_matches(Some("deb"), "deb").is_ok());
+        // Ham ikilide paket türü bilinmez; yalnızca boş olmaması yeter.
+        assert!(bundle_matches(None, "nsis").is_ok());
+        assert!(bundle_matches(Some("appimage"), "deb").is_err());
+        assert!(bundle_matches(Some("appimage"), "").is_err());
+    }
+
+    #[test]
+    fn friendly_errors_are_classified() {
+        assert!(friendly_error(
+            "The configured updater endpoint must use a secure protocol like `https`."
+        )
+        .contains("HTTPS"));
+        assert!(friendly_error(
+            "error sending request for url (https://updates.example.com): connection refused"
+        )
+        .contains("ulaşılamadı"));
     }
 }

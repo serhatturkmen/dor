@@ -43,11 +43,16 @@ export function loadConfig(env = process.env) {
   };
 }
 
+/** Loopback adresleri yerel geliştirme için HTTP'ye izin verir. */
+function isLoopbackHttp(url) {
+  return /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(url);
+}
+
 /** Sunucunun çalışması için zorunlu alanları doğrular. */
 export function validateConfig(config) {
   const problems = [];
   if (!config.githubToken) problems.push("GITHUB_TOKEN eksik");
-  if (!/^[^/\s]+\/[^/\s]+$/.test(config.githubRepo)) {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(config.githubRepo)) {
     problems.push("GITHUB_REPO owner/repo biçiminde olmalı");
   }
   if (!config.downloadSecret) {
@@ -55,8 +60,30 @@ export function validateConfig(config) {
   } else if (config.downloadSecret.length < 32) {
     problems.push("DOWNLOAD_SECRET en az 32 karakter olmalı");
   }
-  if (config.publicBaseUrl && !/^https?:\/\//i.test(config.publicBaseUrl)) {
-    problems.push("PUBLIC_BASE_URL http(s):// ile başlamalı");
+  if (config.publicBaseUrl) {
+    if (!/^https?:\/\//i.test(config.publicBaseUrl)) {
+      problems.push("PUBLIC_BASE_URL http(s):// ile başlamalı");
+    } else if (
+      !config.publicBaseUrl.toLowerCase().startsWith("https://") &&
+      !isLoopbackHttp(config.publicBaseUrl)
+    ) {
+      problems.push(
+        "PUBLIC_BASE_URL https:// olmalı (yalnızca localhost için HTTP kabul edilir)",
+      );
+    }
+  }
+  // GitHub token'ı bu adrese gönderildiği için API tabanı da HTTPS olmalı.
+  if (config.apiBase) {
+    if (!/^https?:\/\//i.test(config.apiBase)) {
+      problems.push("GITHUB_API_BASE http(s):// ile başlamalı");
+    } else if (
+      !config.apiBase.toLowerCase().startsWith("https://") &&
+      !isLoopbackHttp(config.apiBase)
+    ) {
+      problems.push(
+        "GITHUB_API_BASE https:// olmalı (yalnızca localhost için HTTP kabul edilir)",
+      );
+    }
   }
   return problems;
 }

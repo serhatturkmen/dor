@@ -154,12 +154,6 @@ export function createReleaseService({ github, config, now = () => Date.now() })
     );
   }
 
-  async function assetText(release, assetId) {
-    const asset = release.assets.find((item) => item.id === Number(assetId));
-    if (!asset) throw new GitHubError("Varlık bu sürümde bulunamadı", 404);
-    return github.textAsset(asset.id);
-  }
-
   async function checksumsFor(release) {
     if (cache.checksums.has(release.id)) return cache.checksums.get(release.id);
 
@@ -206,16 +200,13 @@ export function createReleaseService({ github, config, now = () => Date.now() })
     return null;
   }
 
-  async function openAsset(assetId) {
-    const found = await assetById(assetId);
-    if (!found) throw new GitHubError("Varlık bulunamadı", 404);
+  async function openAsset(found) {
     return github.streamAsset(found.asset.id);
   }
 
   return {
     listReleases,
     latestStable,
-    assetText,
     checksumsFor,
     signatureFor,
     assetById,

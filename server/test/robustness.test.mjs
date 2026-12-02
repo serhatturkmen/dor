@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { loadConfig, validateConfig } from "../src/config.mjs";
 import { GitHubClient } from "../src/github.mjs";
 import { createRateLimiter } from "../src/server.mjs";
 
@@ -59,4 +60,52 @@ test("rate limiter pencere içinde sınırı uygular", () => {
   assert.equal(allow("a", 2), false);
   // Yeni pencerede tekrar izin verilir.
   assert.equal(allow("a", 61_000), true);
+});
+
+test("PUBLIC_BASE_URL üretimde HTTPS olmalı", () => {
+  const base = {
+    githubToken: "t",
+    githubRepo: "owner/repo",
+    downloadSecret: "x".repeat(32),
+  };
+  assert.deepEqual(validateConfig({ ...base, publicBaseUrl: "https://updates.example.com" }), []);
+  assert.deepEqual(
+    validateConfig({ ...base, publicBaseUrl: "http://localhost:8787" }),
+    [],
+  );
+  assert.match(
+    validateConfig({ ...base, publicBaseUrl: "http://updates.example.com" }).join(" "),
+    /https/i,
+  );
+  assert.match(
+    validateConfig({ ...base, publicBaseUrl: "ftp://updates.example.com" }).join(" "),
+    /http\(s\)/i,
+  );
+});
+
+test("GITHUB_API_BASE de HTTPS olmalı", () => {
+  const base = {
+    githubToken: "t",
+    githubRepo: "owner/repo",
+    downloadSecret: "x".repeat(32),
+  };
+  assert.deepEqual(validateConfig({ ...base, apiBase: "https://api.github.com" }), []);
+  assert.deepEqual(validateConfig({ ...base, apiBase: "http://127.0.0.1:9000" }), []);
+  assert.match(
+    validateConfig({ ...base, apiBase: "http://api.github.com" }).join(" "),
+    /GITHUB_API_BASE.*https/i,
+  );
+  assert.match(
+    validateConfig({ ...base, githubRepo: "owner/repo?x=1" }).join(" "),
+    /GITHUB_REPO/i,
+  );
+});
+
+test("ortam değişkenleri varsayılanlarla birleşir", () => {
+  const config = loadConfig({});
+  assert.equal(config.port, 8787);
+  assert.equal(config.apiBase, "https://api.github.com");
+  assert.equal(config.downloadTtlSec, 600);
+  assert.equal(config.trustProxy, false);
+  assert.equal(config.allowPrerelease, false);
 });
