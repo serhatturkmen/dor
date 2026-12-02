@@ -193,7 +193,10 @@ fn validate_metadata(update: &Update, endpoint: &Url) -> Result<AvailableUpdate,
     if !is_https_or_debug_local(download) {
         return Err("Güncelleme paketi HTTPS dışı bir adresten indirilemez".into());
     }
-    if download.host_str() != endpoint.host_str() {
+    if download.scheme() != endpoint.scheme()
+        || download.host_str() != endpoint.host_str()
+        || download.port_or_known_default() != endpoint.port_or_known_default()
+    {
         return Err("Güncelleme paketi farklı bir sunucudan indirilemez".into());
     }
     if !download.path().contains("/v1/download") {

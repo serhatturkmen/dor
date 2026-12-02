@@ -221,6 +221,7 @@ GitHub'a ağ erişimi gerektirmez.
 1. Bir test sürümü yayınlayın (`1.0.21` gibi) ve CI'nin yeşil olduğunu doğrulayın.
 2. Release içinde şu dosyalar olmalı:
    - `..._amd64.AppImage`, `..._amd64.AppImage.sig`
+   - `..._amd64.deb`, `..._amd64.deb.sig`
    - `..._x64-setup.exe`, `..._x64-setup.exe.sig`
    - `SHA256SUMS.txt`
 3. Sunucuyu çalıştırıp `curl` ile metadata'yı kontrol edin.

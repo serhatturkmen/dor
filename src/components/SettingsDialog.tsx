@@ -81,6 +81,8 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
   );
   const [updateNote, setUpdateNote] = useState("");
   const [updateError, setUpdateError] = useState("");
+  /** Kurulum tamamlandıktan sonra yeniden başlatma düğmesi gösterilsin mi? */
+  const [updateRestart, setUpdateRestart] = useState(false);
 
   const envValue = (key: string) => draft.envExtra[key] ?? "";
 
@@ -140,6 +142,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     if (updateBusy) return;
     setUpdateBusy(step);
     setUpdateError("");
+    setUpdateRestart(false);
     setUpdateNote(
       step === "check"
         ? "Denetleniyor…"
@@ -177,11 +180,16 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
             : `Depo güncel görünüyor (sürüm ${result.currentVersion}). Sürüm numarası artmadıysa “Derle ve kur” ile mevcut kodu yine de kurabilirsin.${repo}`,
         );
       } else if (step === "apply") {
-        setUpdateNote(await api.updateApply(draft));
+        const note = await api.updateApply(draft);
+        setUpdateNote(note);
+        // Kurulum (release) veya derleme (git) bittiyse yeniden başlatma sunulur.
+        // Windows'ta kurulum uygulamayı kendi kapatır; bu düğme zararsızdır.
+        setUpdateRestart(true);
       } else if (step === "pull") {
         setUpdateNote(await api.updateGitPull(draft));
       } else {
         setUpdateNote(await api.updateBuildInstall(draft));
+        setUpdateRestart(true);
       }
     } catch (err) {
       setUpdateNote("");
@@ -831,7 +839,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                   </div>
                 ) : null}
                 {updateError ? <div className="field-hint error">{updateError}</div> : null}
-                {!updateBusy && updateNote.includes("Kurulum tamamlandı") ? (
+                {!updateBusy && updateRestart ? (
                   <button
                     className="secondary-btn"
                     type="button"

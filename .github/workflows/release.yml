@@ -89,10 +89,12 @@ jobs:
 
       - name: Güncelleme artefaktlarını doğrula
         run: |-
-          ls -l src-tauri/target/release/bundle/appimage
+          ls -l src-tauri/target/release/bundle/appimage src-tauri/target/release/bundle/deb
           test -n "$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -print -quit)"
           test -n "$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage.sig' -print -quit)"
           test -n "$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' -print -quit)"
+          # .deb kurulumları da güncelleme alabilmeli; imza dosyası zorunlu.
+          test -n "$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb.sig' -print -quit)"
 
       - name: Linux artefaktlarını yükle
         uses: actions/upload-artifact@v4
@@ -102,6 +104,7 @@ jobs:
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/appimage/*.AppImage.sig
             src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/deb/*.deb.sig
           if-no-files-found: error
 
   windows:

@@ -52,9 +52,22 @@ function clientIp(req, config) {
   return req.socket.remoteAddress ?? "unknown";
 }
 
-function createRateLimiter({ windowMs = 60_000, limit = 120 } = {}) {
+export function createRateLimiter({ windowMs = 60_000, limit = 120 } = {}) {
   const buckets = new Map();
-  return function allow(key, now = Date.now()) {
+  // Anahtarlar hiç silinmezse farklı IP'ler biriktikçe bellek sızar. Penceresi
+  // geçmiş kayıtlar en fazla bir pencere gecikmeyle temizlenir.
+  let lastPurge = 0;
+
+  function purge(now) {
+    for (const [key, bucket] of buckets) {
+      if (bucket.reset <= now) buckets.delete(key);
+    }
+    lastPurge = now;
+  }
+
+  function allow(key, now = Date.now()) {
+    if (now - lastPurge > windowMs) purge(now);
+
     const bucket = buckets.get(key);
     if (!bucket || bucket.reset <= now) {
       buckets.set(key, { count: 1, reset: now + windowMs });
@@ -62,7 +75,11 @@ function createRateLimiter({ windowMs = 60_000, limit = 120 } = {}) {
     }
     bucket.count += 1;
     return bucket.count <= limit;
-  };
+  }
+
+  // Testler için gözlemlenebilirlik; davranışı etkilemez.
+  allow.size = () => buckets.size;
+  return allow;
 }
 
 function baseUrl(req, config) {

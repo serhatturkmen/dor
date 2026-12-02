@@ -14,11 +14,20 @@ export class GitHubError extends Error {
 }
 
 export class GitHubClient {
-  constructor({ token, repo, apiBase = "https://api.github.com", fetchImpl = fetch }) {
+  constructor({
+    token,
+    repo,
+    apiBase = "https://api.github.com",
+    fetchImpl = fetch,
+    requestTimeoutMs = 20_000,
+    downloadTimeoutMs = 15 * 60_000,
+  }) {
     this.token = token;
     this.repo = repo;
     this.apiBase = apiBase.replace(/\/+$/, "");
     this.fetchImpl = fetchImpl;
+    this.requestTimeoutMs = requestTimeoutMs;
+    this.downloadTimeoutMs = downloadTimeoutMs;
   }
 
   headers(extra = {}) {
@@ -32,9 +41,13 @@ export class GitHubClient {
   }
 
   async request(path, init = {}) {
+    const timeoutMs = init.timeoutMs ?? this.requestTimeoutMs;
+    const { timeoutMs: _ignored, ...rest } = init;
     const response = await this.fetchImpl(`${this.apiBase}${path}`, {
-      ...init,
-      headers: this.headers(init.headers),
+      ...rest,
+      headers: this.headers(rest.headers),
+      // Yavaş/asılı GitHub istekleri sunucuyu kilitlemesin.
+      signal: rest.signal ?? AbortSignal.timeout(timeoutMs),
     });
     return response;
   }
@@ -72,6 +85,8 @@ export class GitHubClient {
     const response = await this.request(`/repos/${this.repo}/releases/assets/${assetId}`, {
       headers: { Accept: "application/octet-stream" },
       redirect: "follow",
+      // İndirme akışı metadata isteğinden uzun sürebilir.
+      timeoutMs: this.downloadTimeoutMs,
     });
     if (!response.ok || !response.body) {
       const body = await response.text().catch(() => "");

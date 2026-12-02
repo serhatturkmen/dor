@@ -362,16 +362,19 @@ export default function App() {
 
     updateBusy.current = true;
     setUpdatePhase("updating");
-    setUpdatePercent(0);
+    // Yüzde yalnızca gerçek indirme akışında (release) anlamlıdır; git modunda
+    // derleme boyunca "0%" göstermemek için null bırakılır.
+    const gitMode = settings.updateMode === "git";
+    setUpdatePercent(gitMode ? null : 0);
     showToast(
-      settings.updateMode === "git"
+      gitMode
         ? "Güncelleniyor… Derleme birkaç dakika sürebilir."
         : "Güncelleniyor… Paket indirilip imza ve SHA-256 ile doğrulanacak.",
     );
     try {
       await api.updateApply(settings);
       setUpdatePhase("idle");
-      setUpdatePercent(100);
+      setUpdatePercent(gitMode ? null : 100);
       showToast("Güncelleme kuruldu. Uygulama yeniden başlatılıyor…");
       window.setTimeout(() => {
         api.restartApp().catch(() => {

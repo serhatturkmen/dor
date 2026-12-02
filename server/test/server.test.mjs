@@ -14,6 +14,8 @@ const CHECKSUMS = { id: 13, name: "SHA256SUMS.txt", size: 90 };
 const SETUP = { id: 21, name: "Dot Orkestraci Robot_1.2.0_x64-setup.exe", size: 7 };
 const SETUP_SIG = { id: 22, name: `${SETUP.name}.sig`, size: 80 };
 const UNISIGNED = { id: 31, name: "Dot Orkestraci Robot_1.2.0_amd64.deb", size: 9 };
+const SIGNED_DEB = { id: 41, name: "Dot Orkestraci Robot_1.2.0_amd64.deb", size: 9 };
+const SIGNED_DEB_SIG = { id: 42, name: `${SIGNED_DEB.name}.sig`, size: 80 };
 const BODY = Buffer.from("hello");
 const SHA = crypto.createHash("sha256").update(BODY).digest("hex");
 
@@ -163,6 +165,30 @@ test("imzasız deb paketi sunulmaz", async () => {
   const response = await fetch(`${base}${u("linux", "x86_64", "deb", "1.0.0")}`);
   assert.equal(response.status, 502);
   assert.equal((await response.json()).error, "NO_PLATFORM_ASSET");
+});
+
+test("imzalı deb paketi deb kurulumlarına sunulur", async () => {
+  const debRelease = {
+    ...release,
+    assets: [SIGNED_DEB, SIGNED_DEB_SIG, CHECKSUMS],
+  };
+  const service = fakeService({
+    latestStable: async () => debRelease,
+    checksumsFor: async () => new Map([[SIGNED_DEB.name, SHA]]),
+    signatureFor: async (_release, asset) => `signature-of-${asset.name}`,
+    assetById: async (id) =>
+      Number(id) === SIGNED_DEB.id ? { release: debRelease, asset: SIGNED_DEB } : null,
+  });
+  const isolated = createServer({ config, service, logger: silentLogger, rateLimit: false });
+  await new Promise((resolve) => isolated.listen(0, "127.0.0.1", resolve));
+  const port = isolated.address().port;
+  const response = await fetch(`http://127.0.0.1:${port}${u("linux", "x86_64", "deb", "1.0.0")}`);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.bundle, "deb");
+  assert.equal(payload.assetName, SIGNED_DEB.name);
+  assert.match(payload.url, /asset=41&/);
+  await new Promise((resolve) => isolated.close(resolve));
 });
 
 test("desteklenmeyen platform reddedilir", async () => {
