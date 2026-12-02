@@ -355,7 +355,7 @@ Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** güncelleme akı�
 1. **Kontrol** — İstemci `https://<sunucu>/v1/update/<os>/<mimari>/<paket-türü>/<sürüm>` adresini sorgular. Sunucu gizli release deposunu okur, en yüksek kararlı sürümü seçer ve güncelleme yoksa `204` döner.
 2. **Doğrulama** — Sunucu platforma/mimariye uyan imzalı paketi ve `SHA256SUMS.txt` kaydını bulur; kısa ömürlü HMAC imzalı indirme adresi üretir.
 3. **İndirme** — Tauri paketi indirirken `<paket>.sig` imzasını doğrular. Rust ayrıca SHA-256 özetini karşılaştırır.
-4. **Kurulum** - Kurulum türüne göre Windows'ta NSIS, Linux'ta AppImage veya `.deb` güncellemesi uygulanır; uygulama yeniden başlar.
+4. **Kurulum** - Kurulum türüne göre Windows'ta NSIS/MSI, Linux'ta AppImage veya `.deb` güncellemesi uygulanır; uygulama yeniden başlar.
 
 ### Sürüm yayınlama
 
