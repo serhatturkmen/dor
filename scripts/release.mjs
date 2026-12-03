@@ -14,21 +14,21 @@
  *   * `v<sürüm>` etiketini oluşturup dal ile birlikte push eder
  *
  * Etiket push edilince `.github/workflows/release.yml` devreye girer; imzalı
- * Windows/Linux güncelleme paketlerini, `.sig` imzalarını ve `SHA256SUMS.txt`
- * üretip gizli release deposuna (`RELEASES_REPO`) yükler. Böylece yerelde
- * derleme, private key veya GitHub token'ı gerekmez.
+ * Windows/Linux güncelleme paketlerini, `.sig` imzalarını, `SHA256SUMS.txt`
+ * ve güncelleme manifestlerini üretip bu (public) depoya yükler.
  *
  * Yerel alternatif (CI istemiyorsan):
  *   npm run release -- --local
- *   Yerelde imzalı derler, paketleri, `.sig` imzalarını ve SHA256SUMS.txt
- *   dosyasını yükler. TAURI_SIGNING_PRIVATE_KEY zorunludur; imzasız release
- *   güncelleme kanalını bozacağı için reddedilir. Yerel mod yalnızca üzerinde
- *   çalıştığınız platformun paketlerini üretir; bu yüzden varsayılan olarak
- *   **ön sürüm (prerelease)** oluşturur ve kararlı kanala girmez. Kararlı
- *   yayın için `--stable` ekleyin; tüm platformlar için CI kullanın.
+ *   Yerelde imzalı derler, paketleri, `.sig` imzalarını, SHA256SUMS.txt
+ *   ve güncelleme manifestlerini bu depoya yükler. TAURI_SIGNING_PRIVATE_KEY
+ *   zorunludur; imzasız release güncelleme kanalını bozacağı için reddedilir.
+ *   Yerel mod yalnızca üzerinde çalıştığınız platformun paketlerini üretir;
+ *   bu yüzden varsayılan olarak **ön sürüm (prerelease)** oluşturur ve
+ *   kararlı kanala girmez. Kararlı yayın için `--stable` ekleyin; tüm
+ *   platformlar için CI kullanın.
  *   Token sırası: --token=… → GITHUB_TOKEN / GH_TOKEN → uygulama ayarları.
  *
- * Diğer bayraklar: --dry-run, --no-push, --force, --repo=owner/repo, --stable
+ * Diğer bayraklar: --dry-run, --no-push, --force, --stable
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -89,8 +89,6 @@ function readVersion() {
 }
 
 function repoSlug() {
-  const explicit = argValue("--repo");
-  if (explicit) return explicit;
   const url = git("remote", "get-url", "origin");
   const match = url.match(/github\.com[:/]([^/]+)\/(.+?)(?:\.git)?$/);
   return match ? `${match[1]}/${match[2]}` : "";
@@ -250,7 +248,7 @@ async function main() {
 
   console.log(`Sürüm: ${version}   Dal: ${branch}   Depo: ${slug || "(bulunamadı)"}`);
 
-  if (!slug) fail("GitHub deposu çözümlenemedi; --repo=owner/repo ile belirt.");
+  if (!slug) fail("GitHub deposu çözümlenemedi; remote origin kontrol edin.");
 
   const dirty = git("status", "--porcelain");
   if (dirty && !force) {

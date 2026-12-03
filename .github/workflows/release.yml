@@ -4,10 +4,11 @@ name: Release
 #
 # Akış:
 #   1. Linux (AppImage + deb) ve Windows (NSIS + MSI) paketleri imzalı olarak derlenir.
-#   2. Tauri `<paket>.sig` imzaları ve `SHA256SUMS.txt` üretilir.
-#   3. Tüm dosyalar gizli release deposuna tek bir GitHub Release olarak yüklenir.
+#   2. Tauri `<paket>.sig` imzaları, `SHA256SUMS.txt` ve güncelleme manifestleri üretilir.
+#   3. Tüm dosyalar bu (public) depoya tek bir GitHub Release olarak yüklenir.
 #
-# Gerekli GitHub Actions Secrets/Variables için README → Güncelleme bölümüne bakın.
+# Gerekli GitHub Actions Secrets için README → Güncelleme bölümüne bakın.
+
 on:
   push:
     tags:
@@ -84,7 +85,6 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          DOT_UPDATE_SERVER: ${{ vars.UPDATE_SERVER_URL }}
         run: npm run tauri build -- --bundles appimage,deb --config src-tauri/tauri.updater.conf.json
 
       - name: Güncelleme artefaktlarını doğrula
@@ -159,7 +159,6 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          DOT_UPDATE_SERVER: ${{ vars.UPDATE_SERVER_URL }}
         run: npm run tauri build -- --bundles nsis,msi --config src-tauri/tauri.updater.conf.json
 
       - name: Güncelleme artefaktlarını doğrula
@@ -196,7 +195,6 @@ jobs:
       - name: Depoyu çek
         uses: actions/checkout@v4
         with:
-          # Yayın adımları etiketin kendi script'leriyle çalışsın.
           ref: ${{ github.event.inputs.tag || github.ref }}
           fetch-depth: 0
 
@@ -227,12 +225,58 @@ jobs:
           find release-assets -mindepth 1 -type d -empty -delete
           find release-assets -maxdepth 1 -type f | sort
 
-      - name: Release notlarını üret
+      - name: Güncelleme manifestleri üret
         run: |-
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          node scripts/release-notes.mjs "${TAG#v}" > release-notes.md || true
-          test -s release-notes.md || echo "Sürüm $TAG" > release-notes.md
-          cat release-notes.md
+          VERSION="${TAG#v}"
+          node -e "
+            const fs = require('fs');
+            const crypto = require('crypto');
+            const path = require('path');
+            const dir = 'release-assets';
+            const files = fs.readdirSync(dir).filter(f => !f.endsWith('.sig') && f !== 'SHA256SUMS.txt' && f !== 'SHA256SUMS.txt.sig');
+            const tag = '${TAG}';
+            const version = '${VERSION}';
+            const baseUrl = 'https://github.com/\${process.env.GITHUB_REPOSITORY}/releases/download/\${tag}';
+            const manifests = [];
+            for (const file of files) {
+              const filePath = path.join(dir, file);
+              const sigPath = filePath + '.sig';
+              const data = fs.readFileSync(filePath);
+              const sha256 = crypto.createHash('sha256').update(data).digest('hex');
+              const sig = fs.existsSync(sigPath) ? fs.readFileSync(sigPath, 'utf8').trim() : '';
+              let bundle = 'unknown';
+              let arch = 'unknown';
+              let os = 'unknown';
+              const lower = file.toLowerCase();
+              if (lower.includes('windows')) os = 'windows';
+              else if (lower.includes('linux')) os = 'linux';
+              else if (lower.includes('darwin') || lower.includes('mac')) os = 'darwin';
+              if (lower.includes('x64') || lower.includes('amd64') || lower.includes('x86_64')) arch = 'x86_64';
+              else if (lower.includes('aarch64') || lower.includes('arm64')) arch = 'aarch64';
+              else if (lower.includes('i686') || lower.includes('i386') || lower.includes('x86')) arch = 'i686';
+              if (lower.includes('.msi')) bundle = 'msi';
+              else if (lower.includes('-setup.exe')) bundle = 'nsis';
+              else if (lower.includes('.appimage')) bundle = 'appimage';
+              else if (lower.includes('.deb')) bundle = 'deb';
+              else if (lower.includes('.rpm')) bundle = 'rpm';
+              const target = \`\${os}-\${arch}\`;
+              const manifest = {
+                target,
+                arch,
+                bundle,
+                version,
+                sha256,
+                size: data.length,
+                download_url: \`\${baseUrl}/\${file}\`,
+                signature: sig,
+              };
+              const manifestName = \`update-\${target}-\${bundle}.json\`;
+              fs.writeFileSync(path.join(dir, manifestName), JSON.stringify(manifest, null, 2));
+              manifests.push(manifestName);
+            }
+            console.log('Üretilen manifestler:', manifests.join(', '));
+          "
 
       - name: SHA-256 listesini üret
         run: |-
@@ -240,11 +284,16 @@ jobs:
           node scripts/checksums.mjs release-assets --out release-assets/SHA256SUMS.txt
           cat release-assets/SHA256SUMS.txt
 
-      - name: Gizli release deposuna yayınla
+      - name: Release notlarını üret
+        run: |-
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          node scripts/release-notes.mjs "${TAG#v}" > release-notes.md || true
+          test -s release-notes.md || echo "Sürüm $TAG" > release-notes.md
+          cat release-notes.md
+
+      - name: Bu depoya yayınla
         uses: softprops/action-gh-release@v2
         with:
-          repository: ${{ vars.RELEASES_REPO || github.repository }}
-          token: ${{ secrets.RELEASES_REPO_TOKEN || secrets.GITHUB_TOKEN }}
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           name: ${{ github.event.inputs.tag || github.ref_name }}
           body_path: release-notes.md

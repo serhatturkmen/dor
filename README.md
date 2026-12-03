@@ -325,18 +325,18 @@ Sağlayıcı **Evren LLM** ise (`ANTHROPIC_BASE_URL` evren sunucusunu gösteriyo
 
 ## Güncelleme
 
-Güncellemeler **Update API** üzerinden yapılır. İstemci GitHub'a doğrudan
-bağlanmaz; GitHub token'ı yalnızca sunucuda bulunur. Paketler Tauri'nin resmî
-updater eklentisiyle indirilir, dijital imza ve SHA-256 ile doğrulanır.
+Güncellemeler bu depodaki **public GitHub Release'lerden** yapılır. İstemci
+GitHub API'sine doğrudan bağlanmaz; paketler Tauri'nin resmî updater
+eklentisiyle indirilir, dijital imza ve SHA-256 ile doğrulanır.
 
-Ayrıntılı kurulum, sunucu dağıtımı, GitHub Actions secret'ları, anahtar üretimi
-ve test adımları: [`docs/updates.md`](docs/updates.md).
+Ayrıntılı kurulum, GitHub Actions secret'ları, anahtar üretimi ve test
+adımları: [`docs/updates.md`](docs/updates.md).
 
 Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** güncelleme akışını yürütür:
 
 | Buton durumu | Görünüm | Tıklanınca |
 |---|---|---|
-| Boşta | ↻ ok | Sunucudan son sürüm sorgulanır. |
+| Boşta | ↻ ok | GitHub Releases'dan son sürüm sorgulanır. |
 | Kontrol ediliyor | Yeşil dönen ok | — (kontrol bitene kadar kilitli) |
 | Güncelleme var | Yeşil indirme oku | Platform paketi indirilir, imza + SHA-256 doğrulanır ve kurulur. |
 | Güncelleniyor | Yüzde göstergesi | — (kurulum bitene kadar kilitli) |
@@ -347,14 +347,14 @@ Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** güncelleme akı�
 |---|---|
 | **Yöntem** | *Güvenli sunucu* (önerilen), *Geliştirici: Git deposu* veya *Kapalı*. |
 | **Açılışta kontrol et** | Uygulama açılırken bir kez sessizce kontrol edilir; güncelleme varsa buton indirme okuna dönüşür. |
-| **Sunucu adresi** | Update API'nin HTTPS adresi. Boşsa derleme/çalışma ortamındaki `DOT_UPDATE_SERVER` kullanılır. GitHub token'ı buraya girilmez. |
+| **Manifest adresi** | Güncelleme manifestinin HTTPS adresi (örn. GitHub Releases). Boşsa `tauri.conf.json` içindeki varsayılan kullanılır. GitHub token'ı buraya girilmez. |
 | **Depo klasörü / Dal** | Yalnızca geliştirici git modunda kullanılır. |
 
 ### Release akışı
 
-1. **Kontrol** — İstemci `https://<sunucu>/v1/update/<os>/<mimari>/<paket-türü>/<sürüm>` adresini sorgular. Sunucu gizli release deposunu okur, en yüksek kararlı sürümü seçer ve güncelleme yoksa `204` döner.
-2. **Doğrulama** — Sunucu platforma/mimariye uyan imzalı paketi ve `SHA256SUMS.txt` kaydını bulur; kısa ömürlü HMAC imzalı indirme adresi üretir.
-3. **İndirme** — Tauri paketi indirirken `<paket>.sig` imzasını doğrular. Rust ayrıca SHA-256 özetini karşılaştırır.
+1. **Kontrol** — İstemci güncelleme manifestini sorgular; manifest platforma/mimariye/paket-türüne uyan paketi, imzayı ve SHA-256 özetini içerir.
+2. **Doğrulama** — Paket Tauri dijital imzasıyla ve SHA-256 özetiyle doğrulanır.
+3. **İndirme** — Doğrulama başarılıysa paket indirilir ve kurulur.
 4. **Kurulum** - Kurulum türüne göre Windows'ta NSIS/MSI, Linux'ta AppImage veya `.deb` güncellemesi uygulanır; uygulama yeniden başlar.
 
 ### Sürüm yayınlama
@@ -367,8 +367,9 @@ npm run release                # v1.0.21 etiketini push eder
 ```
 
 `npm run release` yalnızca etiketi oluşturup push eder. CI imzalı `AppImage`,
-`deb`, NSIS `.exe` paketlerini, `.sig` dosyalarını ve `SHA256SUMS.txt` üretip
-gizli release deposuna yükler. Yerelde derleme, token veya private key gerekmez.
+`deb`, NSIS `.exe` ve `.msi` paketlerini, `.sig` imzalarını, güncelleme
+manifestlerini ve `SHA256SUMS.txt` üretip bu depoya yükler. Yerelde derleme,
+token veya private key gerekmez.
 
 ### Geliştirici git modu
 

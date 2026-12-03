@@ -1,16 +1,15 @@
 //! Güvenli otomatik güncelleme.
 //!
 //! Tauri'nin resmi `tauri-plugin-updater` eklentisi kullanılır. Güncelleme
-//! meta verisi, GitHub token'ını yalnızca kendi tarafında tutan Update API
-//! sunucusundan alınır.
+//! meta verisi, public GitHub Release deposundan doğrudan alınır; gizli
+//! proxy sunucuya gerek yoktur çünkü depoyu public hale getirdik.
 //!
 //! Doğrulama zinciri:
-//!   1. Sunucu HTTPS üzerinden sorgulanır.
-//!   2. Sunucunun bildirdiği platform/mimari istemcininkiyle karşılaştırılır.
-//!   3. İndirme adresi aynı sunucuya ve `/v1/download` yoluna ait olmalıdır.
-//!   4. Paket, Tauri imzasıyla doğrulanır (`Update::download`).
-//!   5. Paketin SHA-256 özeti sunucunun bildirdiği değerle karşılaştırılır.
-//!   6. Ancak bundan sonra kurulum başlatılır (`Update::install`).
+//!   1. Güncelleme manifesti HTTPS üzerinden sorgulanır.
+//!   2. Manifest'teki platform/mimari/paket-türü istemcininkiyle karşılaştırılır.
+//!   3. Paket, Tauri imzasıyla doğrulanır (`Update::download`).
+//!   4. Paketin SHA-256 özeti manifest'teki değerle karşılaştırılır.
+//!   5. Kurulum başlatılır (`Update::install`).
 //!
 //! SHA-256 tek başına güven kaynağı değildir; dijital imzanın yerine geçmez.
 //! İmza zorunludur ve kapatılamaz.
@@ -99,15 +98,21 @@ fn bundle_matches(expected: Option<&str>, actual: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// İndirme yolunun `/v1/download` uç noktasına ait olduğunu doğrular.
-///
-/// Ters proxy altında yol öneki olabileceği için `ends_with` kullanılır;
-/// böylece `/v1/downloads` gibi farklı bir uç nokta kabul edilmez.
-fn is_download_path(path: &str) -> bool {
-    path == "/v1/download" || path.ends_with("/v1/download")
+/// İndirme adresinin HTTPS (veya hata ayıklamada localhost HTTP) olduğunu doğrular.
+fn is_secure_download(url: &Url) -> bool {
+    if url.scheme() == "https" {
+        return true;
+    }
+    if !cfg!(debug_assertions) || url.scheme() != "http" {
+        return false;
+    }
+    matches!(
+        url.host_str(),
+        Some("localhost") | Some("127.0.0.1") | Some("::1")
+    )
 }
 
-/// Sunucu adresini ayarlardan veya derleme/çalışma ortamından çözer.
+/// Güncelleme manifesti adresini ayarlardan veya derleme/çalışma ortamından çözer.
 ///
 /// Öncelik: Ayarlar → ortam değişkeni → derleme zamanı değişkeni.
 fn server_base(settings: &Settings) -> Result<String, String> {
@@ -126,7 +131,7 @@ fn server_base(settings: &Settings) -> Result<String, String> {
     }
     if raw.is_empty() {
         return Err(
-            "Güncelleme sunucusu adresi tanımlı değil. Ayarlar → Güncelleme bölümüne HTTPS adresini gir."
+            "Güncelleme manifesti adresi tanımlı değil. Ayarlar → Güncelleme bölümüne HTTPS adresini gir."
                 .into(),
         );
     }
@@ -136,7 +141,7 @@ fn server_base(settings: &Settings) -> Result<String, String> {
         || lower.starts_with("http://127.0.0.1")
         || lower.starts_with("http://[::1]");
     if !lower.starts_with("https://") && !(cfg!(debug_assertions) && local) {
-        return Err("Güncelleme sunucusu HTTPS olmalı (yalnızca hata ayıklamada localhost HTTP kabul edilir).".into());
+        return Err("Güncelleme manifesti HTTPS olmalı (yalnızca hata ayıklamada localhost HTTP kabul edilir).".into());
     }
     Ok(raw.trim_end_matches('/').to_string())
 }
@@ -147,7 +152,7 @@ fn endpoint_url(settings: &Settings) -> Result<Url, String> {
         base
     } else {
         format!(
-            "{base}/v1/update/{{{{target}}}}/{{{{arch}}}}/{{{{bundle_type}}}}/{{{{current_version}}}}"
+            "{base}/releases/download/v{{{{current_version}}}}/update-{{{{target}}}}-{{{{arch}}}}-{{{{bundle_type}}}}.json"
         )
     };
     Url::parse(&endpoint).map_err(|err| format!("Güncelleme sunucusu adresi geçersiz: {err}"))
@@ -161,19 +166,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
         let _ = write!(out, "{byte:02x}");
     }
     out
-}
-
-fn is_https_or_debug_local(url: &Url) -> bool {
-    if url.scheme() == "https" {
-        return true;
-    }
-    if !cfg!(debug_assertions) || url.scheme() != "http" {
-        return false;
-    }
-    matches!(
-        url.host_str(),
-        Some("localhost") | Some("127.0.0.1") | Some("::1")
-    )
 }
 
 fn friendly_error(error: &str) -> String {
@@ -198,8 +190,8 @@ fn friendly_error(error: &str) -> String {
     format!("Güncelleme denetimi başarısız: {error}")
 }
 
-/// Sunucunun döndürdüğü ek alanları ve platform uyumunu doğrular.
-fn validate_metadata(update: &Update, endpoint: &Url) -> Result<AvailableUpdate, String> {
+/// Manifest'teki alanları ve platform uyumunu doğrular.
+fn validate_metadata(update: &Update) -> Result<AvailableUpdate, String> {
     let raw = &update.raw_json;
     let (os, arch) = expected_platform();
     let expected = format!("{os}-{arch}");
@@ -207,11 +199,11 @@ fn validate_metadata(update: &Update, endpoint: &Url) -> Result<AvailableUpdate,
     let target = raw
         .get("target")
         .and_then(|value| value.as_str())
-        .ok_or("Güncelleme sunucusu platform bilgisini göndermedi")?
+        .ok_or("Güncelleme manifesti platform bilgisini göndermedi")?
         .to_ascii_lowercase();
     if target != expected {
         return Err(format!(
-            "Yanlış platform paketi: sunucu {target}, istemci {expected} bekliyor"
+            "Yanlış platform paketi: manifest {target}, istemci {expected} bekliyor"
         ));
     }
 
@@ -222,7 +214,7 @@ fn validate_metadata(update: &Update, endpoint: &Url) -> Result<AvailableUpdate,
         .trim()
         .to_ascii_lowercase();
     if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err("Güncelleme sunucusu geçerli bir SHA-256 özeti göndermedi".into());
+        return Err("Güncelleme manifesti geçerli bir SHA-256 özeti göndermedi".into());
     }
 
     if raw
@@ -249,17 +241,8 @@ fn validate_metadata(update: &Update, endpoint: &Url) -> Result<AvailableUpdate,
     }
 
     let download = &update.download_url;
-    if !is_https_or_debug_local(download) {
+    if !is_secure_download(download) {
         return Err("Güncelleme paketi HTTPS dışı bir adresten indirilemez".into());
-    }
-    if download.scheme() != endpoint.scheme()
-        || download.host_str() != endpoint.host_str()
-        || download.port_or_known_default() != endpoint.port_or_known_default()
-    {
-        return Err("Güncelleme paketi farklı bir sunucudan indirilemez".into());
-    }
-    if !is_download_path(download.path()) {
-        return Err("Güncelleme indirme adresi beklenen uç noktaya ait değil".into());
     }
 
     let size = raw
@@ -286,7 +269,7 @@ async fn checked_update(
     app: &AppHandle,
     settings: &Settings,
     timeout: Duration,
-) -> Result<Option<(Update, Url, AvailableUpdate)>, String> {
+) -> Result<Option<(Update, AvailableUpdate)>, String> {
     let pubkey = app
         .config()
         .plugins
@@ -313,7 +296,7 @@ async fn checked_update(
     let endpoint = endpoint_url(settings)?;
     let updater = app
         .updater_builder()
-        .endpoints(vec![endpoint.clone()])
+        .endpoints(vec![endpoint])
         .map_err(|err| friendly_error(&err.to_string()))?
         .timeout(timeout)
         .build()
@@ -327,8 +310,8 @@ async fn checked_update(
     match update {
         None => Ok(None),
         Some(update) => {
-            let meta = validate_metadata(&update, &endpoint)?;
-            Ok(Some((update, endpoint, meta)))
+            let meta = validate_metadata(&update)?;
+            Ok(Some((update, meta)))
         }
     }
 }
@@ -340,7 +323,7 @@ pub async fn check(
 ) -> Result<Option<AvailableUpdate>, String> {
     Ok(checked_update(app, settings, CHECK_TIMEOUT)
         .await?
-        .map(|(_, _, meta)| meta))
+        .map(|(_, meta)| meta))
 }
 
 /// Paketi indirir, imzayı ve SHA-256'yı doğrular, kurar.
@@ -348,7 +331,7 @@ pub async fn check(
 /// Windows'ta eklenti kurulumu başlatıp uygulamayı kapatır. Linux'ta kurulum
 /// tamamlanır; yeni sürümün açılması için arayüz `app_restart` çağırır.
 pub async fn install(app: &AppHandle, settings: &Settings) -> Result<String, String> {
-    let Some((update, _endpoint, meta)) = checked_update(app, settings, DOWNLOAD_TIMEOUT).await?
+    let Some((update, meta)) = checked_update(app, settings, DOWNLOAD_TIMEOUT).await?
     else {
         return Ok(format!(
             "Zaten güncel: v{}. Güncelleme kurulmadı.",
@@ -448,20 +431,18 @@ mod tests {
 
     #[test]
     fn https_is_required_outside_debug() {
-        let url = Url::parse("https://updates.example.com/v1/download").unwrap();
-        assert!(is_https_or_debug_local(&url));
-        let plain = Url::parse("http://updates.example.com/v1/download").unwrap();
-        assert!(!is_https_or_debug_local(&plain));
-        let local = Url::parse("http://127.0.0.1:8787/v1/download").unwrap();
-        assert_eq!(is_https_or_debug_local(&local), cfg!(debug_assertions));
+        let url = Url::parse("https://github.com/DotTechProject/dor/releases/download/v1.0.21/file.exe").unwrap();
+        assert!(is_secure_download(&url));
+        let plain = Url::parse("http://example.com/file.exe").unwrap();
+        assert!(!is_secure_download(&plain));
+        let local = Url::parse("http://127.0.0.1:8787/file.exe").unwrap();
+        assert_eq!(is_secure_download(&local), cfg!(debug_assertions));
     }
 
     #[test]
-    fn download_path_is_exact_endpoint() {
-        assert!(is_download_path("/v1/download"));
-        assert!(is_download_path("/updates/v1/download"));
-        assert!(!is_download_path("/v1/downloads"));
-        assert!(!is_download_path("/v1/download/extra"));
+    fn download_url_must_be_secure() {
+        assert!(is_secure_download(&Url::parse("https://example.com/file.msi").unwrap()));
+        assert!(!is_secure_download(&Url::parse("http://example.com/file.msi").unwrap()));
     }
 
     #[test]

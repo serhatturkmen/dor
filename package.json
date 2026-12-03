@@ -15,8 +15,6 @@
     "release": "node scripts/release.mjs",
     "release:notes": "node scripts/release-notes.mjs",
     "checksums": "node scripts/checksums.mjs",
-    "server": "node server/index.mjs",
-    "server:test": "node --test server/test/*.test.mjs",
     "app": "tauri dev",
     "app:build": "tauri build"
   },
