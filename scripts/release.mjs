@@ -32,7 +32,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { basename, join } from "node:path";
 
@@ -128,6 +128,57 @@ function writeChecksums(files) {
   });
   writeFileSync(path, `${rows.join("\n")}\n`, "utf8");
   return path;
+}
+
+/**
+ * Tauri updater manifestlerini üretir.
+ *
+ * Tauri dinamik formatta `version`, `url` ve `signature` alanlarını okur;
+ * `target`, `arch`, `bundle`, `sha256` ve `size` istemcinin ek doğrulaması
+ * için eklenir.
+ */
+function writeManifests(version, slug, tag, bundles) {
+  const outDir = join(root, "src-tauri/target/release/bundle/updates");
+  if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
+  const baseUrl = `https://github.com/${slug}/releases/download/${tag}`;
+  const os = platform() === "win32" ? "windows" : "linux";
+  const manifests = [];
+
+  for (const bundlePath of bundles) {
+    const name = basename(bundlePath);
+    const lower = name.toLowerCase();
+    let bundle = "";
+    if (lower.endsWith(".msi")) bundle = "msi";
+    else if (lower.endsWith(".exe")) bundle = "nsis";
+    else if (lower.endsWith(".appimage")) bundle = "appimage";
+    else if (lower.endsWith(".deb")) bundle = "deb";
+    else if (lower.endsWith(".rpm")) bundle = "rpm";
+    if (!bundle) continue;
+
+    let arch = "x86_64";
+    if (lower.includes("aarch64") || lower.includes("arm64")) arch = "aarch64";
+    else if (lower.includes("i686") || lower.includes("i386")) arch = "i686";
+
+    const data = readFileSync(bundlePath);
+    const url = `${baseUrl}/${encodeURIComponent(name)}`;
+    const manifest = {
+      version,
+      notes: "",
+      pub_date: new Date().toISOString(),
+      target: `${os}-${arch}`,
+      arch,
+      bundle,
+      sha256: createHash("sha256").update(data).digest("hex"),
+      size: data.length,
+      url,
+      download_url: url,
+      signature: readFileSync(`${bundlePath}.sig`, "utf8").trim(),
+    };
+    const manifestPath = join(outDir, `update-${os}-${arch}-${bundle}.json`);
+    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    manifests.push(manifestPath);
+  }
+  return manifests;
 }
 
 function settingsToken() {
@@ -313,7 +364,13 @@ async function main() {
       );
     }
     const checksums = writeChecksums(bundles);
-    const files = [...bundles, ...bundles.map((bundle) => `${bundle}.sig`), checksums];
+    const manifests = writeManifests(version, slug, tag, bundles);
+    const files = [
+      ...bundles,
+      ...bundles.map((bundle) => `${bundle}.sig`),
+      ...manifests,
+      checksums,
+    ];
     for (const file of files) console.log(`  • ${basename(file)}`);
 
     if (!dryRun) {

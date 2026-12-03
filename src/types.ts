@@ -237,7 +237,7 @@ export interface UpdateCheck {
   git?: GitInfo | null;
   error: string;
   checkedAt: number;
-  /** Sunucunun bildirdiği SHA-256 (güvenli sunucu modu). */
+  /** Manifestin bildirdiği SHA-256 (GitHub Releases modu). */
   sha256?: string;
   size?: number;
   /** `linux-x86_64` gibi platform anahtarı. */

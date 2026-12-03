@@ -261,14 +261,20 @@ jobs:
               else if (lower.includes('.deb')) bundle = 'deb';
               else if (lower.includes('.rpm')) bundle = 'rpm';
               const target = \`\${os}-\${arch}\`;
+              const url = \`\${baseUrl}/\${file}\`;
+              // Tauri updater'ı dinamik formatta \`url\` + \`signature\` okur.
+              // target/arch/bundle/sha256/size bizim istemci doğrulamamız için eklenir.
               const manifest = {
+                version,
+                notes: '',
+                pub_date: new Date().toISOString(),
                 target,
                 arch,
                 bundle,
-                version,
                 sha256,
                 size: data.length,
-                download_url: \`\${baseUrl}/\${file}\`,
+                url,
+                download_url: url,
                 signature: sig,
               };
               const manifestName = \`update-\${target}-\${bundle}.json\`;

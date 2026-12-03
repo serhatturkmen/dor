@@ -33,6 +33,11 @@ pub const PROGRESS_EVENT: &str = "updater-progress";
 /// imza doğrulamasından geçemez.
 const PLACEHOLDER_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdFRTQ4NDNCM0M0NTExOEEKUldTS0VVVThPNFRrZm14MjZXSXFabUxPK1NwSlQrRmNEaktreXJ5OHE2Zy81UlRBblhaUTdKTXMK";
 
+/// Varsayılan güncelleme manifesti adresi (`tauri.conf.json`'daki `plugins.updater.endpoints[0]` ile aynı).
+/// Kullanıcı ayarlarda elle bir adres girmesi gerekmez; bu varsayılan kullanılır.
+const DEFAULT_ENDPOINT: &str =
+    "https://github.com/serhatturkmen/dor/releases/download/v{{current_version}}/update-{{target}}-{{arch}}-{{bundle_type}}.json";
+
 /// Güncelleme kontrolü için üst sınır. Tauri eklentisinin varsayılanı zaman
 /// aşımısızdır; yanıt vermeyen sunucu arayüzü "denetleniyor" durumunda
 /// bırakabilir.
@@ -114,28 +119,29 @@ fn is_secure_download(url: &Url) -> bool {
 
 /// Güncelleme manifesti adresini ayarlardan veya derleme/çalışma ortamından çözer.
 ///
-/// Öncelik: Ayarlar → ortam değişkeni → derleme zamanı değişkeni.
+/// Öncelik: ortam değişkeni → ayarlardan gelen değer → tauri.conf.json varsayılanı.
+/// Kullanıcı hiçbir şey girmezse varsayılan GitHub Releases endpoint'i kullanılır.
 fn server_base(settings: &Settings) -> Result<String, String> {
-    let mut raw = settings.update_server_url.trim().to_string();
-    if raw.is_empty() {
-        raw = std::env::var("DOT_UPDATE_SERVER")
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-    }
-    if raw.is_empty() {
-        raw = option_env!("DOT_UPDATE_SERVER")
-            .unwrap_or("")
-            .trim()
-            .to_string();
-    }
-    if raw.is_empty() {
-        return Err(
-            "Güncelleme manifesti adresi tanımlı değil. Ayarlar → Güncelleme bölümüne HTTPS adresini gir."
-                .into(),
-        );
+    // Ortam değişkeni önceliklidir.
+    if let Ok(env_val) = std::env::var("DOT_UPDATE_SERVER") {
+        let trimmed = env_val.trim();
+        if !trimmed.is_empty() {
+            return validate_server_base(trimmed);
+        }
     }
 
+    // Ayarlardan gelen değer.
+    let raw = settings.update_server_url.trim();
+    if !raw.is_empty() {
+        return validate_server_base(raw);
+    }
+
+    // Varsayılan: tauri.conf.json'da tanımlı endpoint.
+    Ok(DEFAULT_ENDPOINT.to_string())
+}
+
+/// HTTPS (veya debug'de localhost) doğrulamasını yapar ve /'suz haliyle döndürür.
+fn validate_server_base(raw: &str) -> Result<String, String> {
     let lower = raw.to_ascii_lowercase();
     let local = lower.starts_with("http://localhost")
         || lower.starts_with("http://127.0.0.1")
@@ -431,7 +437,7 @@ mod tests {
 
     #[test]
     fn https_is_required_outside_debug() {
-        let url = Url::parse("https://github.com/DotTechProject/dor/releases/download/v1.0.21/file.exe").unwrap();
+        let url = Url::parse("https://github.com/serhatturkmen/dor/releases/download/v1.0.21/file.exe").unwrap();
         assert!(is_secure_download(&url));
         let plain = Url::parse("http://example.com/file.exe").unwrap();
         assert!(!is_secure_download(&plain));

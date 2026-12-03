@@ -644,7 +644,7 @@ export default function App() {
             updateReleaseRepo:
               typeof rawSettings.updateReleaseRepo === "string"
                 ? rawSettings.updateReleaseRepo
-                : "DotTechProject/dor",
+                : "serhatturkmen/dor",
             updateGitBranch: rawBranch === "main" || rawBranch === "" ? "master" : rawBranch,
             updateGitToken:
               typeof rawSettings.updateGitToken === "string" ? rawSettings.updateGitToken : "",

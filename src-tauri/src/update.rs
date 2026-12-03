@@ -983,21 +983,21 @@ mod tests {
     #[test]
     fn github_remote_forms_are_parsed() {
         assert_eq!(
-            github_slug("git@github.com:DotTechProject/dor.git").as_deref(),
-            Some("DotTechProject/dor")
+            github_slug("git@github.com:serhatturkmen/dor.git").as_deref(),
+            Some("serhatturkmen/dor")
         );
         assert_eq!(
-            github_slug("https://github.com/DotTechProject/dor.git").as_deref(),
-            Some("DotTechProject/dor")
+            github_slug("https://github.com/serhatturkmen/dor.git").as_deref(),
+            Some("serhatturkmen/dor")
         );
         assert_eq!(
-            github_slug("ssh://git@github.com/DotTechProject/dor").as_deref(),
-            Some("DotTechProject/dor")
+            github_slug("ssh://git@github.com/serhatturkmen/dor").as_deref(),
+            Some("serhatturkmen/dor")
         );
         assert_eq!(github_slug("https://gitlab.com/a/b.git"), None);
         assert_eq!(
-            https_url("DotTechProject/dor"),
-            "https://github.com/DotTechProject/dor.git"
+            https_url("serhatturkmen/dor"),
+            "https://github.com/serhatturkmen/dor.git"
         );
     }
 

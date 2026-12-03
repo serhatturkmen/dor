@@ -682,7 +682,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       patch("updateMode", event.target.value as Settings["updateMode"])
                     }
                   >
-                    <option value="release">Güvenli sunucu — imzalı güncelleme (önerilen)</option>
+                    <option value="release">GitHub Releases — imzalı güncelleme (önerilen)</option>
                     <option value="git">Geliştirici: Git deposundan çek ve derle</option>
                     <option value="off">Kapalı</option>
                   </select>
@@ -707,27 +707,14 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               </section>
 
               <section className="settings-section">
-                <h4>{draft.updateMode === "release" ? "Güncelleme manifesti" : "Geliştirici deposu"}</h4>
+                <h4>{draft.updateMode === "release" ? "Güncelleme kaynağı" : "Geliştirici deposu"}</h4>
                 {draft.updateMode === "release" ? (
                   <>
-                    <label className="field">
-                      <span className="field-label">Manifest adresi</span>
-                      <input
-                        className="input mono"
-                        value={draft.updateServerUrl ?? ""}
-                        onChange={(event) => patch("updateServerUrl", event.target.value)}
-                        placeholder="https://github.com/serhatturkmen/dor/releases/download/v1.0.21/update-windows-x86_64-nsis.json"
-                      />
-                      <span className="field-hint">
-                        Güncelleme manifestinin HTTPS adresi. Boş bırakılırsa tauri.conf.json
-                        içindeki varsayılan adres kullanılır. GitHub kullanıcı adı, şifre veya
-                        token'ı buraya girilmez.
-                      </span>
-                    </label>
                     <p className="field-hint">
-                      Manifest, platforma uygun imzalı paketi ve SHA-256 özetini içerir.
-                      İstemci yalnızca bu adresten manifesti indirir; paket ise doğrudan
-                      GitHub Releases'dan gelir.
+                      Güncellemeler GitHub Releases'dan otomatik olarak alınır.
+                      Manifest adresi tauri.conf.json'dan varsayılan olarak okunur;
+                      ayarlarda bir şey girmenize gerek yok. İstemci GitHub'a doğrudan
+                      bağlanmaz ve token'ı görmez.
                     </p>
                   </>
                 ) : (
@@ -792,7 +779,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                 <p className="field-hint">
                   {draft.updateMode === "release"
                     ? "“Güncellemeyi denetle” GitHub Releases'dan son sürüm manifestini sorgular; “İndir ve kur” paketi indirir, Tauri imzasını ve SHA-256 özetini doğrular, ardından kurar. Windows'ta NSIS/MSI, Linux'ta AppImage/deb güncellemesi kullanılır."
-                    : "“Derle ve kur”, seçili depo klasöründeki mevcut kodu derleyip platform paketini kurar. Bu geliştirici yoludur; son kullanıcılar güvenli sunucu modunu kullanmalıdır."}
+                    : "“Derle ve kur”, seçili depo klasöründeki mevcut kodu derleyip platform paketini kurar. Bu geliştirici yoludur; son kullanıcılar GitHub Releases modunu kullanmalıdır."}
                 </p>
                 <div className="input-row">
                   <button

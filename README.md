@@ -16,23 +16,23 @@ Dot Orkestraci Robot
 - **Üst şerit** — uygulama simgesi, saat/tarih, kalan kullanım oranı, toplam çıktı sayısı ve ayarlar.
 - **İçe aktarma** — `~/.claude/projects` altındaki mevcut oturumlar taranıp panoya eklenebilir.
 - **Silme** — kart menüsünden ya da sohbet penceresindeki çöp kutusundan: *Sadece panodan kaldır* (geçmiş korunur) veya *Geçmişiyle birlikte sil* (transkript dosyası da silinir, onay ister). Kartın sağ üstündeki çöp kutusu da onay penceresini açar.
-- **Güvenli otomatik güncelleme** — uygulama açılışta veya ↻ düğmesiyle yeni sürümü kontrol eder. Paketler gizli GitHub Release'lerinden, GitHub token'ını yalnızca sunucuda tutan **Update API** üzerinden gelir; Tauri dijital imzası ve SHA-256 ile doğrulanır, indirme yüzdesi gösterilir ve kurulum sonrası uygulama yeniden başlar. Ayrıntı: [`docs/updates.md`](docs/updates.md).
+- **Güvenli otomatik güncelleme** — uygulama açılışta veya ↻ düğmesiyle yeni sürümü kontrol eder. Paketler bu depodaki **public GitHub Release'lerinden** gelir; istemci hiçbir GitHub token'ı taşımaz. Tauri dijital imzası ve SHA-256 ile doğrulanır, indirme yüzdesi gösterilir ve kurulum sonrası uygulama yeniden başlar. Ayrıntı: [`docs/updates.md`](docs/updates.md).
 - **Türkçe arayüz**, koyu/açık tema.
 
 ## Kurulum
 
 ### Hazır paket (.deb)
 
-En kolay yol, [Releases](https://github.com/DotTechProject/dor/releases/latest) sayfasındaki `.deb` paketini indirip kurmaktır:
+En kolay yol, [Releases](https://github.com/serhatturkmen/dor/releases/latest) sayfasındaki `.deb` paketini indirip kurmaktır:
 
 ```bash
-sudo apt install "./Dot Orkestraci Robot_1.0.8_amd64.deb"
+sudo apt install "./Dot Orkestraci Robot_1.0.0_amd64.deb"
 ```
 
 Depoyu kendin derlediysen oluşan paketle de kurabilirsin:
 
 ```bash
-sudo apt install "./src-tauri/target/release/bundle/deb/Dot Orkestraci Robot_1.0.8_amd64.deb"
+sudo apt install "./src-tauri/target/release/bundle/deb/Dot Orkestraci Robot_1.0.0_amd64.deb"
 ```
 
 `apt` yerine `dpkg` kullanacaksan eksik bağımlılıkları da tamamla:
@@ -345,9 +345,8 @@ Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** güncelleme akı�
 
 | Alan | Açıklama |
 |---|---|
-| **Yöntem** | *Güvenli sunucu* (önerilen), *Geliştirici: Git deposu* veya *Kapalı*. |
+| **Yöntem** | *GitHub Releases* (önerilen), *Geliştirici: Git deposu* veya *Kapalı*. |
 | **Açılışta kontrol et** | Uygulama açılırken bir kez sessizce kontrol edilir; güncelleme varsa buton indirme okuna dönüşür. |
-| **Manifest adresi** | Güncelleme manifestinin HTTPS adresi (örn. GitHub Releases). Boşsa `tauri.conf.json` içindeki varsayılan kullanılır. GitHub token'ı buraya girilmez. |
 | **Depo klasörü / Dal** | Yalnızca geliştirici git modunda kullanılır. |
 
 ### Release akışı
@@ -360,10 +359,10 @@ Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** güncelleme akı�
 ### Sürüm yayınlama
 
 ```bash
-npm run version:bump 1.0.21   # beş dosyadaki sürümü birlikte günceller
-# src/releases.ts içine 1.0.21 kaydını ekle
-git add -A && git commit -m "Sürüm 1.0.21"
-npm run release                # v1.0.21 etiketini push eder
+npm run version:bump 1.0.0    # beş dosyadaki sürümü birlikte günceller
+# src/releases.ts içine 1.0.0 kaydını ekle
+git add -A && git commit -m "Sürüm 1.0.0"
+npm run release                # v1.0.0 etiketini push eder
 ```
 
 `npm run release` yalnızca etiketi oluşturup push eder. CI imzalı `AppImage`,
@@ -506,7 +505,7 @@ Gerek ana sayfadaki hızlı kutuda gerek sohbet penceresindeki mesaj alanında `
 - **"Not logged in · Please run /login"** — `claude` CLI oturum açmamış. Terminalde `claude` çalıştırıp giriş yap.
 - **Kart görünmüyor** — `~/.claude/projects` boş olabilir; *İçe aktar* ile taramayı yenile.
 - **Derleme `webkit2gtk-4.1` bulamıyor** — yukarıdaki `apt install` komutunu çalıştır.
-- **“Depoya erişilemedi” (gizli GitHub deposu)** — `ssh -T git@github.com` ile anahtarı doğrula; anahtar yoksa Ayarlar → Güncelleme → *GitHub token* alanına depo erişimli bir PAT gir.
+- **“Depoya erişilemedi” (geliştirici git modu)** — `ssh -T git@github.com` ile anahtarı doğrula; anahtar yoksa Ayarlar → Güncelleme → *GitHub token* alanına depo erişimli bir PAT gir.
 
 ## Lisans
 

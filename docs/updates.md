@@ -46,18 +46,18 @@ Bir kez üretin ve **private** anahtarı asla depoya/uygulamaya koymayın:
 npm run tauri signer generate -- -w ~/.tauri/dot-orkestraci.key
 ```
 
-Komut bir parola sorar ve iki dosya oluşturur:
+Komut iki dosya oluşturur:
 
 - `~/.tauri/dot-orkestraci.key` — private key (yalnızca sizin ve Actions secret'larının erişimi olmalı)
 - `~/.tauri/dot-orkestraci.key.pub` — public key
 
-`~/.tauri/dot-orkestraci.key.pub` içeriğini `src-tauri/tauri.conf.json`
-dosyasındaki `plugins.updater.pubkey` alanına yapıştırın. Depodaki değer
-**yer tutucudur**; kendi public key'inizle değiştirilmeden imza doğrulaması
-başarılı olmaz.
+Bu depoda anahtar çifti zaten üretildi ve **public** anahtar `src-tauri/tauri.conf.json`
+dosyasındaki `plugins.updater.pubkey` alanına işlendi. CI, aynı anahtarın private
+kısmıyla imzalama yapar. Anahtar parolasızdır; `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+secret'ı tanımlanmamalıdır (tanımlıysa silin).
 
 > Private key kaybolursa mevcut kullanıcılara yeni güncelleme yayınlayamazsınız.
-> Anahtarı ve parolayı güvenli bir yerde yedekleyin.
+> Anahtarı güvenli bir yerde (depo dışında) yedekleyin.
 
 ## 2. GitHub Actions Secrets
 
@@ -66,7 +66,7 @@ Depo → **Settings → Secrets and variables → Actions**:
 | Ad | İçerik |
 |---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | Private key dosyasının **içeriği** (CI için içerik önerilir). |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Anahtar üretirken verdiğiniz parola. Parolasız anahtarda boş bırakılabilir. |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | **Tanımlanmamalı.** Anahtar parolasızdır; tanımlıysa silin. |
 
 Public repoda `contents: write` iznine sahip varsayılan `GITHUB_TOKEN`
 zaten mevcut, ek token gerekmez.
@@ -75,7 +75,7 @@ zaten mevcut, ek token gerekmez.
 
 1. Sürümü artırın:
    ```bash
-   npm run version:bump 1.0.21
+   npm run version:bump 1.0.1
    ```
 2. `src/releases.ts` içine sürüm notunu ekleyin.
 3. Değişiklikleri commit edin.
@@ -83,7 +83,7 @@ zaten mevcut, ek token gerekmez.
    ```bash
    npm run release
    ```
-   Bu komut yalnızca `v1.0.21` etiketini push eder; CI paketleri üretir.
+   Bu komut yalnızca `v1.0.1` etiketini push eder; CI paketleri üretir.
 
 CI şunları yapar:
 
@@ -92,10 +92,9 @@ CI şunları yapar:
 - Güncelleme manifest JSON dosyaları üretir (`update-<target>-<bundle>.json`).
 - İndiriciler, imzalar, manifestler ve `SHA256SUMS.txt` tek bir GitHub Release'e yüklenir.
 
-> **İlk geçiş notu:** Güncelleme eklentisi bu sürümle geldiği için, mevcut
-> kurulumlar (1.0.20 ve öncesi) yeni sürümü otomatik indiremez. Kullanıcılar
-> updater içeren ilk sürümü bir kez elle kurmalıdır; sonraki sürümler otomatik
-> gelir.
+> **İlk sürüm notu:** `v1.0.0` bu projenin ilk herkese açık kararlı sürümüdür.
+> Daha önce kurulmuş bir sürüm olmadığı için geçiş adımı gerekmez; sonraki
+> sürümler (`v1.0.1` ve sonrası) otomatik güncellenir.
 
 > **Önemli:** Yerel `npm run app:build` komutu imzalama anahtarı istemez.
 > İmzalı güncelleme artefaktı üretmek için:
@@ -129,7 +128,7 @@ CI şunları yapar:
 
 ### Gerçek release ile uçtan uca test
 
-1. Bir test sürümü yayınlayın (`1.0.21` gibi) ve CI'nin yeşil olduğunu doğrulayın.
+1. Bir test sürümü yayınlayın (`1.0.1` gibi) ve CI'nin yeşil olduğunu doğrulayın.
 2. Release içinde şu dosyalar olmalı:
    - `..._amd64.AppImage`, `..._amd64.AppImage.sig`
    - `..._amd64.deb`, `..._amd64.deb.sig`
@@ -144,7 +143,9 @@ CI şunları yapar:
 
 ## 6. Sizden gereken bilgiler
 
-Bu depoda bilinçli olarak **uydurulmamış** değerler:
+Bu depoda imzalama anahtarı hazırdır; sizden beklenenler:
 
-- `src-tauri/tauri.conf.json` içindeki `plugins.updater.pubkey` — kendi `tauri signer generate` public key'inizle değiştirilmeli.
-- GitHub Actions Secrets: `TAURI_SIGNING_PRIVATE_KEY` ve `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+- GitHub Actions Secrets: yalnızca `TAURI_SIGNING_PRIVATE_KEY` tanımlı olmalı.
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` **tanımlanmamalı** (anahtar parolasız).
+- Private key dosyasını depo dışında güvenli bir yerde yedekleyin; kaybolursa
+  mevcut kullanıcılara güncelleme yayınlanamaz.

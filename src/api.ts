@@ -26,7 +26,7 @@ import type {
 } from "./types";
 import type { SessionActivity } from "./sync";
 
-export const APP_VERSION = "1.0.21";
+export const APP_VERSION = "1.0.0";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -348,7 +348,7 @@ function demoCheck(settings: Settings): UpdateCheck {
   const gitBase = {
     repo: true,
     dir: settings.updateGitDir || "/home/sturkmen/Masaüstü/projects/dor",
-    remote: "DotTechProject/dor",
+    remote: "serhatturkmen/dor",
     branch: settings.updateGitBranch || "master",
     commit: "a1b2c3d",
     latestCommit: "Demo commit",

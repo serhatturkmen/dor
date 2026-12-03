@@ -61,7 +61,7 @@ export function demoState(): Persisted {
       theme: "dark",
       updateMode: "release",
       updateServerUrl: "",
-      updateReleaseRepo: "DotTechProject/dor",
+      updateReleaseRepo: "serhatturkmen/dor",
       updateGitDir: "",
       updateGitBranch: "master",
       updateGitToken: "",

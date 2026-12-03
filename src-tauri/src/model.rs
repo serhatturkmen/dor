@@ -147,7 +147,7 @@ impl Default for Settings {
             theme: "dark".into(),
             update_mode: "release".into(),
             update_server_url: String::new(),
-            update_release_repo: "DotTechProject/dor".into(),
+            update_release_repo: "serhatturkmen/dor".into(),
             update_git_dir: String::new(),
             update_git_branch: "master".into(),
             update_git_token: String::new(),
