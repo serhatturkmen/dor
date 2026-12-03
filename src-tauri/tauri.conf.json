@@ -31,9 +31,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA0RjVFRjQ3OTE1RjgxQTIKUldTaWdWK1JSKy8xQkZOZjFiaVN0b0hURnZDVEFRUUFCSlNJQ00yMSt5MXpmQW9DVEpoMXc3dHIK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ1NjBFOThDOEM5MkExQjkKUldTNW9aS01qT2xnUmMzZUxtUjYrZ1RLZW51OXhhOFJZdjZ1OXV2M1RNUm9BZ2MwenpLUTBIamoK",
       "endpoints": [
-        "https://github.com/serhatturkmen/dor/releases/download/v{{current_version}}/update-{{target}}-{{arch}}-{{bundle_type}}.json"
+        "https://github.com/serhatturkmen/dor/releases/latest/download/update-{{target}}-{{arch}}-{{bundle_type}}.json"
       ],
       "windows": {
         "installMode": "passive"
@@ -52,6 +52,6 @@
     ],
     "category": "DeveloperTool",
     "shortDescription": "Claude Code oturum orkestrasyonu",
-    "longDescription": "Claude Code oturumlarını taşınabilir/boyutlandırılabilir kartlar halinde yöneten, sohbet geçmişini gösteren ve yeni mesaj göndermeyi sağlayan masaüstü uygulaması."
+    "longDescription": "Claude Code oturumlarÄ±nÄ± taÅŸÄ±nabilir/boyutlandÄ±rÄ±labilir kartlar halinde yÃ¶neten, sohbet geÃ§miÅŸini gÃ¶steren ve yeni mesaj gÃ¶ndermeyi saÄŸlayan masaÃ¼stÃ¼ uygulamasÄ±."
   }
 }

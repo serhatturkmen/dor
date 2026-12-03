@@ -72,19 +72,14 @@ jobs:
           echo "tag=$TAG package=$PKG cargo=$CARGO api=$API tauri=$TAURI"
           test "$TAG" = "$PKG" && test "$PKG" = "$CARGO" && test "$CARGO" = "$API" && test "$API" = "$TAURI"
 
-      - name: İmzalama anahtarı var mı?
+      - name: İmzalama anahtarını doğrula
         env:
-          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |-
-          if [ -z "$KEY" ]; then
-            echo "TAURI_SIGNING_PRIVATE_KEY secret tanımlı değil; imzalı güncelleme üretilemez." >&2
-            exit 1
-          fi
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: node scripts/verify-signing-key.mjs
 
       - name: Derle (AppImage + deb)
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles appimage,deb --config src-tauri/tauri.updater.conf.json
 
       - name: Güncelleme artefaktlarını doğrula
@@ -145,20 +140,15 @@ jobs:
           echo "tag=$TAG package=$PKG cargo=$CARGO api=$API tauri=$TAURI"
           test "$TAG" = "$PKG" && test "$PKG" = "$CARGO" && test "$CARGO" = "$API" && test "$API" = "$TAURI"
 
-      - name: İmzalama anahtarı var mı?
+      - name: İmzalama anahtarını doğrula
         shell: bash
         env:
-          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |-
-          if [ -z "$KEY" ]; then
-            echo "TAURI_SIGNING_PRIVATE_KEY secret tanımlı değil; imzalı güncelleme üretilemez." >&2
-            exit 1
-          fi
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: node scripts/verify-signing-key.mjs
 
       - name: Derle (NSIS + MSI)
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles nsis,msi --config src-tauri/tauri.updater.conf.json
 
       - name: Güncelleme artefaktlarını doğrula
@@ -249,19 +239,22 @@ jobs:
               let arch = 'unknown';
               let os = 'unknown';
               const lower = file.toLowerCase();
+              if (lower.includes('.msi')) bundle = 'msi';
+              else if (lower.includes('-setup.exe')) bundle = 'nsis';
+              else if (lower.includes('.appimage')) bundle = 'appimage';
+              else if (lower.includes('.deb')) bundle = 'deb';
+              else if (lower.includes('.rpm')) bundle = 'rpm';
+              // Dosya adları işletim sistemini içermez; paket türünden çıkar.
+              if (bundle === 'msi' || bundle === 'nsis') os = 'windows';
+              else if (bundle === 'appimage' || bundle === 'deb' || bundle === 'rpm') os = 'linux';
               if (lower.includes('windows')) os = 'windows';
               else if (lower.includes('linux')) os = 'linux';
               else if (lower.includes('darwin') || lower.includes('mac')) os = 'darwin';
               if (lower.includes('x64') || lower.includes('amd64') || lower.includes('x86_64')) arch = 'x86_64';
               else if (lower.includes('aarch64') || lower.includes('arm64')) arch = 'aarch64';
               else if (lower.includes('i686') || lower.includes('i386') || lower.includes('x86')) arch = 'i686';
-              if (lower.includes('.msi')) bundle = 'msi';
-              else if (lower.includes('-setup.exe')) bundle = 'nsis';
-              else if (lower.includes('.appimage')) bundle = 'appimage';
-              else if (lower.includes('.deb')) bundle = 'deb';
-              else if (lower.includes('.rpm')) bundle = 'rpm';
               const target = \`\${os}-\${arch}\`;
-              const url = \`\${baseUrl}/\${file}\`;
+              const url = \`\${baseUrl}/\${encodeURIComponent(file)}\`;
               // Tauri updater'ı dinamik formatta \`url\` + \`signature\` okur.
               // target/arch/bundle/sha256/size bizim istemci doğrulamamız için eklenir.
               const manifest = {

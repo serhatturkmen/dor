@@ -141,7 +141,8 @@ function writeManifests(version, slug, tag, bundles) {
   const outDir = join(root, "src-tauri/target/release/bundle/updates");
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
   const baseUrl = `https://github.com/${slug}/releases/download/${tag}`;
-  const os = platform() === "win32" ? "windows" : "linux";
+  const os =
+    platform() === "win32" ? "windows" : platform() === "darwin" ? "darwin" : "linux";
   const manifests = [];
 
   for (const bundlePath of bundles) {
@@ -331,8 +332,9 @@ async function main() {
     }
     if (!process.env.TAURI_SIGNING_PRIVATE_KEY) {
       fail(
-        "Yerel release imzalı olmalı. TAURI_SIGNING_PRIVATE_KEY tanımlayın:\n" +
-          "  TAURI_SIGNING_PRIVATE_KEY=… TAURI_SIGNING_PRIVATE_KEY_PASSWORD=… npm run release -- --local\n" +
+        "Yerel release imzalı olmalı. TAURI_SIGNING_PRIVATE_KEY tanımlayın (anahtar parolasız):\n" +
+          "  TAURI_SIGNING_PRIVATE_KEY=… npm run release -- --local\n" +
+          "Parolalı anahtar kullanıyorsanız TAURI_SIGNING_PRIVATE_KEY_PASSWORD de tanımlanır.\n" +
           "İmzasız release güncelleme kanalını bozar; üretim için CI kullanın.",
       );
     }
@@ -360,7 +362,7 @@ async function main() {
       fail(
         "İmza dosyası üretilmedi: " +
           missingSig.map((bundle) => basename(bundle)).join(", ") +
-          "\nTAURI_SIGNING_PRIVATE_KEY ve TAURI_SIGNING_PRIVATE_KEY_PASSWORD değerlerini denetleyin.",
+          "\nTAURI_SIGNING_PRIVATE_KEY değerini ve (varsa) parolasını denetleyin.",
       );
     }
     const checksums = writeChecksums(bundles);

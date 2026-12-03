@@ -36,7 +36,7 @@ const PLACEHOLDER_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYy
 /// Varsayılan güncelleme manifesti adresi (`tauri.conf.json`'daki `plugins.updater.endpoints[0]` ile aynı).
 /// Kullanıcı ayarlarda elle bir adres girmesi gerekmez; bu varsayılan kullanılır.
 const DEFAULT_ENDPOINT: &str =
-    "https://github.com/serhatturkmen/dor/releases/download/v{{current_version}}/update-{{target}}-{{arch}}-{{bundle_type}}.json";
+    "https://github.com/serhatturkmen/dor/releases/latest/download/update-{{target}}-{{arch}}-{{bundle_type}}.json";
 
 /// Güncelleme kontrolü için üst sınır. Tauri eklentisinin varsayılanı zaman
 /// aşımısızdır; yanıt vermeyen sunucu arayüzü "denetleniyor" durumunda
@@ -157,9 +157,9 @@ fn endpoint_url(settings: &Settings) -> Result<Url, String> {
     let endpoint = if base.contains("{{target}}") {
         base
     } else {
-        format!(
-            "{base}/releases/download/v{{{{current_version}}}}/update-{{{{target}}}}-{{{{arch}}}}-{{{{bundle_type}}}}.json"
-        )
+        // Özel bir taban adres verildiyse (geliştirici/test), manifesti doğrudan
+        // o tabanın altında ara. Varsayılan zaten tam GitHub Releases adresidir.
+        format!("{base}/update-{{{{target}}}}-{{{{arch}}}}-{{{{bundle_type}}}}.json")
     };
     Url::parse(&endpoint).map_err(|err| format!("Güncelleme sunucusu adresi geçersiz: {err}"))
 }

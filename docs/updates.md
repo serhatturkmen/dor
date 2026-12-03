@@ -17,7 +17,7 @@ GitHub Releases (public) ← imzalı paketler + manifestler
 |---|---|
 | `src-tauri/src/updater.rs` | Tauri updater'ı çağırır, platform doğrular, SHA-256'yı karşılaştırır, ilerleme olayı yayınlar. |
 | `src-tauri/src/commands.rs` | `update_check` / `update_apply` komutlarını güvenli akışa yönlendirir. |
-| `src-tauri/tauri.conf.json` | Updater uç noktası ve **public** imza anahtarı. |
+| `src-tauri/tauri.conf.json` | Updater uç noktası ve **public** imza anahtarı. Uç nokta `releases/latest/download/...` biçimindedir; böylece istemci her zaman en son kararlı sürümün manifestini görür. |
 | `src-tauri/tauri.updater.conf.json` | Yalnızca release derlemesinde açılan `createUpdaterArtifacts`. |
 | `.github/workflows/release.yml` | İmzalı Windows/Linux paketlerini derler ve bu depoya yükler. |
 | `scripts/checksums.mjs` | `SHA256SUMS.txt` üretir. |
