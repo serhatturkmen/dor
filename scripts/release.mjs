@@ -32,11 +32,12 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { basename, join } from "node:path";
 
 import { notesFor, root } from "./release-notes.mjs";
+import { normalizeAssetName, writeUpdaterManifests } from "./updater-manifests.mjs";
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
@@ -120,66 +121,38 @@ function findBundles(version) {
 }
 
 /** Paketlerin SHA-256 listesini `sha256sum` biçiminde üretir. */
-function writeChecksums(files) {
-  const path = join(root, "src-tauri/target/release/bundle/SHA256SUMS.txt");
-  const rows = files.map((file) => {
-    const digest = createHash("sha256").update(readFileSync(file)).digest("hex");
-    return `${digest}  ${basename(file)}`;
-  });
+function writeChecksums(files, path) {
+  const rows = files
+    .filter((file) => !file.endsWith(".sig"))
+    .map((file) => {
+      const digest = createHash("sha256").update(readFileSync(file)).digest("hex");
+      return `${digest}  ${basename(file)}`;
+    });
   writeFileSync(path, `${rows.join("\n")}\n`, "utf8");
   return path;
 }
 
 /**
- * Tauri updater manifestlerini üretir.
+ * Paketleri, GitHub'ın kullandığı normalize adlarla geçici bir klasöre kopyalar.
  *
- * Tauri dinamik formatta `version`, `url` ve `signature` alanlarını okur;
- * `target`, `arch`, `bundle`, `sha256` ve `size` istemcinin ek doğrulaması
- * için eklenir.
+ * GitHub release varlıklarında boşlukları noktaya çevirir; manifestteki
+ * indirme adresinin gerçek varlıkla eşleşmesi için adlar burada normalize
+ * edilir. Orijinal derleme çıktılarına dokunulmaz.
  */
-function writeManifests(version, slug, tag, bundles) {
-  const outDir = join(root, "src-tauri/target/release/bundle/updates");
-  if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
-  const baseUrl = `https://github.com/${slug}/releases/download/${tag}`;
-  const os =
-    platform() === "win32" ? "windows" : platform() === "darwin" ? "darwin" : "linux";
-  const manifests = [];
+function stageAssets(bundles) {
+  const dir = join(root, "src-tauri/target/release/bundle/updates-assets");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
 
+  const files = [];
   for (const bundlePath of bundles) {
-    const name = basename(bundlePath);
-    const lower = name.toLowerCase();
-    let bundle = "";
-    if (lower.endsWith(".msi")) bundle = "msi";
-    else if (lower.endsWith(".exe")) bundle = "nsis";
-    else if (lower.endsWith(".appimage")) bundle = "appimage";
-    else if (lower.endsWith(".deb")) bundle = "deb";
-    else if (lower.endsWith(".rpm")) bundle = "rpm";
-    if (!bundle) continue;
-
-    let arch = "x86_64";
-    if (lower.includes("aarch64") || lower.includes("arm64")) arch = "aarch64";
-    else if (lower.includes("i686") || lower.includes("i386")) arch = "i686";
-
-    const data = readFileSync(bundlePath);
-    const url = `${baseUrl}/${encodeURIComponent(name)}`;
-    const manifest = {
-      version,
-      notes: "",
-      pub_date: new Date().toISOString(),
-      target: `${os}-${arch}`,
-      arch,
-      bundle,
-      sha256: createHash("sha256").update(data).digest("hex"),
-      size: data.length,
-      url,
-      download_url: url,
-      signature: readFileSync(`${bundlePath}.sig`, "utf8").trim(),
-    };
-    const manifestPath = join(outDir, `update-${os}-${arch}-${bundle}.json`);
-    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-    manifests.push(manifestPath);
+    const name = normalizeAssetName(basename(bundlePath));
+    const target = join(dir, name);
+    copyFileSync(bundlePath, target);
+    copyFileSync(`${bundlePath}.sig`, `${target}.sig`);
+    files.push(target, `${target}.sig`);
   }
-  return manifests;
+  return { dir, files };
 }
 
 function settingsToken() {
@@ -365,14 +338,15 @@ async function main() {
           "\nTAURI_SIGNING_PRIVATE_KEY değerini ve (varsa) parolasını denetleyin.",
       );
     }
-    const checksums = writeChecksums(bundles);
-    const manifests = writeManifests(version, slug, tag, bundles);
-    const files = [
-      ...bundles,
-      ...bundles.map((bundle) => `${bundle}.sig`),
-      ...manifests,
-      checksums,
-    ];
+    const staged = stageAssets(bundles);
+    const checksums = writeChecksums(staged.files, join(staged.dir, "SHA256SUMS.txt"));
+    const manifests = writeUpdaterManifests({
+      dir: staged.dir,
+      version,
+      tag,
+      slug,
+    });
+    const files = [...staged.files, ...manifests, checksums];
     for (const file of files) console.log(`  • ${basename(file)}`);
 
     if (!dryRun) {

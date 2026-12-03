@@ -202,10 +202,15 @@ jobs:
       # upload-artifact, çoklu yolların en küçük ortak atasını kök alır; bu
       # yüzden dosyalar appimage/, deb/, nsis/ ve msi/ alt klasörlerinde gelir.
       # Release varlıkları düz olmalı: hepsini release-assets köküne taşı.
-      - name: Artefaktları düzleştir
+      #
+      # GitHub, varlık adlarındaki boşluk/özel karakterleri noktaya çevirir.
+      # Manifestteki indirme adresinin gerçek varlıkla eşleşmesi için adları
+      # burada normalize ediyoruz; `.sig` dosyaları da aynı adı izler.
+      - name: Artefaktları düzleştir ve adları normalize et
         run: |-
           find release-assets -mindepth 2 -type f -print0 | while IFS= read -r -d '' file; do
-            name="$(basename "$file")"
+            base="$(basename "$file")"
+            name="$(printf '%s' "$base" | sed 's/[ %#?][ %#?]*/./g')"
             if [ -e "release-assets/$name" ]; then
               echo "Çakışan artefakt adı: $name" >&2
               exit 1
@@ -218,64 +223,9 @@ jobs:
       - name: Güncelleme manifestleri üret
         run: |-
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          VERSION="${TAG#v}"
-          node -e "
-            const fs = require('fs');
-            const crypto = require('crypto');
-            const path = require('path');
-            const dir = 'release-assets';
-            const files = fs.readdirSync(dir).filter(f => !f.endsWith('.sig') && f !== 'SHA256SUMS.txt' && f !== 'SHA256SUMS.txt.sig');
-            const tag = '${TAG}';
-            const version = '${VERSION}';
-            const baseUrl = 'https://github.com/\${process.env.GITHUB_REPOSITORY}/releases/download/\${tag}';
-            const manifests = [];
-            for (const file of files) {
-              const filePath = path.join(dir, file);
-              const sigPath = filePath + '.sig';
-              const data = fs.readFileSync(filePath);
-              const sha256 = crypto.createHash('sha256').update(data).digest('hex');
-              const sig = fs.existsSync(sigPath) ? fs.readFileSync(sigPath, 'utf8').trim() : '';
-              let bundle = 'unknown';
-              let arch = 'unknown';
-              let os = 'unknown';
-              const lower = file.toLowerCase();
-              if (lower.includes('.msi')) bundle = 'msi';
-              else if (lower.includes('-setup.exe')) bundle = 'nsis';
-              else if (lower.includes('.appimage')) bundle = 'appimage';
-              else if (lower.includes('.deb')) bundle = 'deb';
-              else if (lower.includes('.rpm')) bundle = 'rpm';
-              // Dosya adları işletim sistemini içermez; paket türünden çıkar.
-              if (bundle === 'msi' || bundle === 'nsis') os = 'windows';
-              else if (bundle === 'appimage' || bundle === 'deb' || bundle === 'rpm') os = 'linux';
-              if (lower.includes('windows')) os = 'windows';
-              else if (lower.includes('linux')) os = 'linux';
-              else if (lower.includes('darwin') || lower.includes('mac')) os = 'darwin';
-              if (lower.includes('x64') || lower.includes('amd64') || lower.includes('x86_64')) arch = 'x86_64';
-              else if (lower.includes('aarch64') || lower.includes('arm64')) arch = 'aarch64';
-              else if (lower.includes('i686') || lower.includes('i386') || lower.includes('x86')) arch = 'i686';
-              const target = \`\${os}-\${arch}\`;
-              const url = \`\${baseUrl}/\${encodeURIComponent(file)}\`;
-              // Tauri updater'ı dinamik formatta \`url\` + \`signature\` okur.
-              // target/arch/bundle/sha256/size bizim istemci doğrulamamız için eklenir.
-              const manifest = {
-                version,
-                notes: '',
-                pub_date: new Date().toISOString(),
-                target,
-                arch,
-                bundle,
-                sha256,
-                size: data.length,
-                url,
-                download_url: url,
-                signature: sig,
-              };
-              const manifestName = \`update-\${target}-\${bundle}.json\`;
-              fs.writeFileSync(path.join(dir, manifestName), JSON.stringify(manifest, null, 2));
-              manifests.push(manifestName);
-            }
-            console.log('Üretilen manifestler:', manifests.join(', '));
-          "
+          node scripts/updater-manifests.mjs release-assets \
+            --tag "$TAG" \
+            --slug "$GITHUB_REPOSITORY"
 
       - name: SHA-256 listesini üret
         run: |-
