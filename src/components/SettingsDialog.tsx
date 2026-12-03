@@ -687,8 +687,8 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     <option value="off">Kapalı</option>
                   </select>
                   <span className="field-hint">
-                    Güvenli modda uygulama, gizli GitHub Release'lerine yalnızca Update API
-                    sunucusu üzerinden erişir. GitHub token'ı istemciye hiçbir zaman verilmez;
+                    Güvenli modda uygulama, public GitHub Release deposundan güncelleme manifestini ve
+                    paketini indirir. GitHub token'ı istemciye hiçbir zaman verilmez;
                     paketler Tauri dijital imzası ve SHA-256 ile doğrulanır.
                   </span>
                 </label>
@@ -707,27 +707,27 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               </section>
 
               <section className="settings-section">
-                <h4>{draft.updateMode === "release" ? "Update API" : "Geliştirici deposu"}</h4>
+                <h4>{draft.updateMode === "release" ? "Güncelleme manifesti" : "Geliştirici deposu"}</h4>
                 {draft.updateMode === "release" ? (
                   <>
                     <label className="field">
-                      <span className="field-label">Sunucu adresi</span>
+                      <span className="field-label">Manifest adresi</span>
                       <input
                         className="input mono"
                         value={draft.updateServerUrl ?? ""}
                         onChange={(event) => patch("updateServerUrl", event.target.value)}
-                        placeholder="https://updates.example.com"
+                        placeholder="https://github.com/serhatturkmen/dor/releases/download/v1.0.21/update-windows-x86_64-nsis.json"
                       />
                       <span className="field-hint">
-                        Update API'nin HTTPS adresi. Boş bırakılırsa derleme/çalışma ortamındaki
-                        DOT_UPDATE_SERVER değeri kullanılır. GitHub kullanıcı adı, şifre veya
+                        Güncelleme manifestinin HTTPS adresi. Boş bırakılırsa tauri.conf.json
+                        içindeki varsayılan adres kullanılır. GitHub kullanıcı adı, şifre veya
                         token'ı buraya girilmez.
                       </span>
                     </label>
                     <p className="field-hint">
-                      Sunucu, gizli release deposundan platforma uygun imzalı paketi seçer ve
-                      kısa ömürlü bir indirme adresi üretir. İstemci yalnızca bu sunucuyla
-                      konuşur.
+                      Manifest, platforma uygun imzalı paketi ve SHA-256 özetini içerir.
+                      İstemci yalnızca bu adresten manifesti indirir; paket ise doğrudan
+                      GitHub Releases'dan gelir.
                     </p>
                   </>
                 ) : (
@@ -791,7 +791,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                 <h4>Bakım</h4>
                 <p className="field-hint">
                   {draft.updateMode === "release"
-                    ? "“Güncellemeyi denetle” sunucudan son sürümü sorgular; “İndir ve kur” paketi indirir, Tauri imzasını ve SHA-256 özetini doğrular, ardından kurar. Windows'ta NSIS, Linux'ta AppImage güncellemesi kullanılır."
+                    ? "“Güncellemeyi denetle” GitHub Releases'dan son sürüm manifestini sorgular; “İndir ve kur” paketi indirir, Tauri imzasını ve SHA-256 özetini doğrular, ardından kurar. Windows'ta NSIS/MSI, Linux'ta AppImage/deb güncellemesi kullanılır."
                     : "“Derle ve kur”, seçili depo klasöründeki mevcut kodu derleyip platform paketini kurar. Bu geliştirici yoludur; son kullanıcılar güvenli sunucu modunu kullanmalıdır."}
                 </p>
                 <div className="input-row">
