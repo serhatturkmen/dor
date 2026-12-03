@@ -219,14 +219,57 @@ pub fn app_version() -> String {
 }
 
 #[tauri::command]
-pub async fn update_check(settings: Settings) -> UpdateCheck {
-    tauri::async_runtime::spawn_blocking(move || update::check(&settings))
-        .await
-        .unwrap_or_else(|err| UpdateCheck {
-            current_version: update::current_version(),
-            error: format!("güncelleme kontrolü başarısız: {err}"),
+pub async fn update_check(app: tauri::AppHandle, settings: Settings) -> UpdateCheck {
+    let mode = update::normalize_mode(&settings.update_mode);
+    // Git modu geliştirici içindir; son kullanıcı akışı güvenli sunucudur.
+    if mode == "git" || mode == "off" {
+        return tauri::async_runtime::spawn_blocking(move || update::check(&settings))
+            .await
+            .unwrap_or_else(|err| UpdateCheck {
+                current_version: update::current_version(),
+                error: format!("güncelleme kontrolü başarısız: {err}"),
+                ..Default::default()
+            });
+    }
+
+    let current = update::current_version();
+    let checked_at = update::now_ts();
+    match crate::updater::check(&app, &settings).await {
+        Ok(Some(meta)) => UpdateCheck {
+            mode,
+            current_version: current,
+            latest_version: meta.version,
+            available: true,
+            notes: meta.notes,
+            error: String::new(),
+            checked_at,
+            sha256: meta.sha256,
+            size: meta.size,
+            target: meta.target,
+            arch: meta.arch,
+            date: meta.date,
+            git: None,
+        },
+        Ok(None) => UpdateCheck {
+            mode,
+            current_version: current.clone(),
+            latest_version: current.clone(),
+            available: false,
+            notes: format!("Uygulama güncel (v{current})."),
+            checked_at,
             ..Default::default()
-        })
+        },
+        Err(error) => UpdateCheck {
+            mode,
+            current_version: current.clone(),
+            latest_version: current,
+            available: false,
+            notes: error.clone(),
+            error,
+            checked_at,
+            ..Default::default()
+        },
+    }
 }
 
 #[tauri::command]
@@ -255,8 +298,12 @@ pub fn app_restart(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn update_apply(settings: Settings) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || update::apply(&settings))
-        .await
-        .map_err(|err| format!("güncelleme başarısız: {err}"))?
+pub async fn update_apply(app: tauri::AppHandle, settings: Settings) -> Result<String, String> {
+    let mode = update::normalize_mode(&settings.update_mode);
+    if mode == "git" || mode == "off" {
+        return tauri::async_runtime::spawn_blocking(move || update::apply(&settings))
+            .await
+            .map_err(|err| format!("güncelleme başarısız: {err}"))?;
+    }
+    crate::updater::install(&app, &settings).await
 }

@@ -13,21 +13,28 @@
  *   * `src/releases.ts` kaydından release notu üretir
  *   * `v<sürüm>` etiketini oluşturup dal ile birlikte push eder
  *
- * Etiket push edilince `.github/workflows/release.yml` devreye girer, `.deb`
- * paketini derler ve GitHub Release'ine ekler. Böylece yerelde derleme ve
- * token gerekmez.
+ * Etiket push edilince `.github/workflows/release.yml` devreye girer; imzalı
+ * Windows/Linux güncelleme paketlerini, `.sig` imzalarını, `SHA256SUMS.txt`
+ * ve güncelleme manifestlerini üretip bu (public) depoya yükler.
  *
  * Yerel alternatif (CI istemiyorsan):
  *   npm run release -- --local
- *   Yerelde derler, .deb'i yükler ve release'i token ile oluşturur.
+ *   Yerelde imzalı derler, paketleri, `.sig` imzalarını, SHA256SUMS.txt
+ *   ve güncelleme manifestlerini bu depoya yükler. TAURI_SIGNING_PRIVATE_KEY
+ *   zorunludur; imzasız release güncelleme kanalını bozacağı için reddedilir.
+ *   Yerel mod yalnızca üzerinde çalıştığınız platformun paketlerini üretir;
+ *   bu yüzden varsayılan olarak **ön sürüm (prerelease)** oluşturur ve
+ *   kararlı kanala girmez. Kararlı yayın için `--stable` ekleyin; tüm
+ *   platformlar için CI kullanın.
  *   Token sırası: --token=… → GITHUB_TOKEN / GH_TOKEN → uygulama ayarları.
  *
- * Diğer bayraklar: --dry-run, --no-push, --force, --repo=owner/repo
+ * Diğer bayraklar: --dry-run, --no-push, --force, --stable
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { notesFor, root } from "./release-notes.mjs";
 
@@ -36,6 +43,7 @@ const dryRun = args.includes("--dry-run");
 const noPush = args.includes("--no-push");
 const local = args.includes("--local");
 const force = args.includes("--force");
+const stable = args.includes("--stable");
 const argValue = (name) => {
   const hit = args.find((arg) => arg.startsWith(`${name}=`));
   return hit ? hit.slice(name.length + 1) : "";
@@ -45,6 +53,9 @@ const git = (...gitArgs) =>
   execFileSync("git", gitArgs, { cwd: root, encoding: "utf8" }).trim();
 const run = (command, commandArgs) =>
   execFileSync(command, commandArgs, { cwd: root, stdio: "inherit" });
+// npm betiği yerine Tauri CLI'yi doğrudan Node ile çağırmak hem Windows'ta
+// (.cmd/execFile sorunu) hem Linux'ta güvenilirdir.
+const tauriCli = join(root, "node_modules/@tauri-apps/cli/tauri.js");
 
 function fail(message) {
   console.error(`\n✗ ${message}\n`);
@@ -78,33 +89,45 @@ function readVersion() {
 }
 
 function repoSlug() {
-  const explicit = argValue("--repo");
-  if (explicit) return explicit;
   const url = git("remote", "get-url", "origin");
   const match = url.match(/github\.com[:/]([^/]+)\/(.+?)(?:\.git)?$/);
   return match ? `${match[1]}/${match[2]}` : "";
 }
 
-function findBundle(version) {
+function findBundles(version) {
   const isWin = platform() === "win32";
   const base = join(root, "src-tauri/target/release/bundle");
-  if (isWin) {
-    const dir = join(base, "nsis");
-    if (!existsSync(dir)) return "";
-    const candidates = readdirSync(dir)
-      .filter((name) => name.endsWith(".exe") && name.includes(`_${version}_`))
-      .map((name) => join(dir, name))
-      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-    return candidates[0] || "";
-  } else {
-    const dir = join(base, "deb");
-    if (!existsSync(dir)) return "";
-    const candidates = readdirSync(dir)
-      .filter((name) => name.endsWith(".deb") && name.includes(`_${version}_`))
-      .map((name) => join(dir, name))
-      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-    return candidates[0] || "";
+  const dirs = isWin
+    ? [
+        { dir: join(base, "nsis"), suffix: ".exe" },
+        { dir: join(base, "msi"), suffix: ".msi" },
+      ]
+    : [
+        { dir: join(base, "appimage"), suffix: ".appimage" },
+        { dir: join(base, "deb"), suffix: ".deb" },
+      ];
+
+  const found = [];
+  for (const { dir, suffix } of dirs) {
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir)) {
+      if (!name.toLowerCase().endsWith(suffix)) continue;
+      if (!name.includes(`_${version}_`)) continue;
+      found.push(join(dir, name));
+    }
   }
+  return found.sort();
+}
+
+/** Paketlerin SHA-256 listesini `sha256sum` biçiminde üretir. */
+function writeChecksums(files) {
+  const path = join(root, "src-tauri/target/release/bundle/SHA256SUMS.txt");
+  const rows = files.map((file) => {
+    const digest = createHash("sha256").update(readFileSync(file)).digest("hex");
+    return `${digest}  ${basename(file)}`;
+  });
+  writeFileSync(path, `${rows.join("\n")}\n`, "utf8");
+  return path;
 }
 
 function settingsToken() {
@@ -123,6 +146,8 @@ function settingsToken() {
 async function github(path, init, token) {
   const response = await fetch(`https://api.github.com${path}`, {
     ...init,
+    // Asılı kalan GitHub istekleri release betiğini kilitlemesin.
+    signal: init?.signal ?? AbortSignal.timeout(30_000),
     headers: {
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
@@ -138,7 +163,7 @@ async function github(path, init, token) {
   return response.json();
 }
 
-async function createReleaseLocally(version, slug, token) {
+async function createReleaseLocally(version, slug, token, files, prerelease) {
   const tag = `v${version}`;
   const body = notesFor(version) || `Sürüm ${version}`;
 
@@ -154,7 +179,7 @@ async function createReleaseLocally(version, slug, token) {
           name: tag,
           body,
           draft: false,
-          prerelease: false,
+          prerelease,
         }),
       },
       token,
@@ -163,18 +188,25 @@ async function createReleaseLocally(version, slug, token) {
     // Release zaten varsa (ör. CI oluşturduysa) mevcut kaydı kullan.
     if (!String(error.message).includes("422")) throw error;
     release = await github(`/repos/${slug}/releases/tags/${tag}`, {}, token);
+    // Kararlı bir release'i yerel mod yüzünden ön sürüme düşürme. Yalnızca
+    // açıkça --stable istendiğinde ön sürümü kararlıya yükselt.
+    if (release.prerelease && !prerelease) {
+      release = await github(
+        `/repos/${slug}/releases/${release.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prerelease: false }),
+        },
+        token,
+      );
+    }
   }
 
-  const bundle = findBundle(version);
-  if (!bundle) {
-    console.warn("  ! Bu sürüm için platform paketi bulunamadı; release paketsiz oluşturuldu.");
-    return;
-  }
-
-  const name = bundle.split(/[\\/]/).pop();
+  const names = new Set(files.map((file) => basename(file)));
   const assets = await github(`/repos/${slug}/releases/${release.id}/assets`, {}, token);
   for (const asset of assets) {
-    if (asset.name === name) {
+    if (names.has(asset.name)) {
       await github(
         `/repos/${slug}/releases/assets/${asset.id}`,
         { method: "DELETE" },
@@ -183,24 +215,29 @@ async function createReleaseLocally(version, slug, token) {
     }
   }
 
-  const data = readFileSync(bundle);
-  const uploaded = await fetch(
-    `https://uploads.github.com/repos/${slug}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/octet-stream",
-        "User-Agent": "dot-orkestraci-release",
-        Authorization: `Bearer ${token}`,
+  for (const file of files) {
+    const name = basename(file);
+    const data = readFileSync(file);
+    const uploaded = await fetch(
+      `https://uploads.github.com/repos/${slug}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/octet-stream",
+          "User-Agent": "dot-orkestraci-release",
+          Authorization: `Bearer ${token}`,
+        },
+        body: data,
+        // Büyük paketlerde yükleme uzun sürebilir; yine de sonsuza kadar asılı kalmasın.
+        signal: AbortSignal.timeout(15 * 60_000),
       },
-      body: data,
-    },
-  );
-  if (!uploaded.ok) {
-    throw new Error(`Paket yüklenemedi (${uploaded.status}): ${await uploaded.text()}`);
+    );
+    if (!uploaded.ok) {
+      throw new Error(`Paket yüklenemedi (${uploaded.status}): ${await uploaded.text()}`);
+    }
+    console.log(`  ✓ Yüklendi: ${name} (${(data.length / 1024 / 1024).toFixed(1)} MB)`);
   }
-  console.log(`  ✓ Paket yüklendi: ${name} (${(data.length / 1024 / 1024).toFixed(1)} MB)`);
 }
 
 async function main() {
@@ -211,7 +248,7 @@ async function main() {
 
   console.log(`Sürüm: ${version}   Dal: ${branch}   Depo: ${slug || "(bulunamadı)"}`);
 
-  if (!slug) fail("GitHub deposu çözümlenemedi; --repo=owner/repo ile belirt.");
+  if (!slug) fail("GitHub deposu çözümlenemedi; remote origin kontrol edin.");
 
   const dirty = git("status", "--porcelain");
   if (dirty && !force) {
@@ -241,11 +278,43 @@ async function main() {
           "  veya uygulamada Ayarlar → Güncelleme → GitHub token alanını doldur.",
       );
     }
-    console.log("→ Yerel derleme başlıyor (npm run app:build)…");
-    if (!dryRun) run("npm", ["run", "app:build"]);
-    const bundle = findBundle(version);
-    if (!bundle) fail(`Derleme bitti ama "_${version}_" içeren platform paketi bulunamadı.`);
-    console.log(`→ Paket: ${bundle.split(/[\\/]/).pop()}`);
+    if (!process.env.TAURI_SIGNING_PRIVATE_KEY) {
+      fail(
+        "Yerel release imzalı olmalı. TAURI_SIGNING_PRIVATE_KEY tanımlayın:\n" +
+          "  TAURI_SIGNING_PRIVATE_KEY=… TAURI_SIGNING_PRIVATE_KEY_PASSWORD=… npm run release -- --local\n" +
+          "İmzasız release güncelleme kanalını bozar; üretim için CI kullanın.",
+      );
+    }
+
+    const isWin = platform() === "win32";
+    const bundlesArg = isWin ? "nsis,msi" : "appimage,deb";
+    console.log(`→ Yerel imzalı derleme başlıyor (${bundlesArg})…`);
+    if (!dryRun) {
+      run(process.execPath, [
+        tauriCli,
+        "build",
+        "--bundles",
+        bundlesArg,
+        "--config",
+        "src-tauri/tauri.updater.conf.json",
+      ]);
+    }
+
+    const bundles = findBundles(version);
+    if (bundles.length === 0) {
+      fail(`Derleme bitti ama "_${version}_" içeren platform paketi bulunamadı.`);
+    }
+    const missingSig = bundles.filter((bundle) => !existsSync(`${bundle}.sig`));
+    if (missingSig.length > 0) {
+      fail(
+        "İmza dosyası üretilmedi: " +
+          missingSig.map((bundle) => basename(bundle)).join(", ") +
+          "\nTAURI_SIGNING_PRIVATE_KEY ve TAURI_SIGNING_PRIVATE_KEY_PASSWORD değerlerini denetleyin.",
+      );
+    }
+    const checksums = writeChecksums(bundles);
+    const files = [...bundles, ...bundles.map((bundle) => `${bundle}.sig`), checksums];
+    for (const file of files) console.log(`  • ${basename(file)}`);
 
     if (!dryRun) {
       if (!existingTag) {
@@ -255,9 +324,26 @@ async function main() {
         git("push", "origin", branch);
         git("push", "origin", tag);
       }
-      await createReleaseLocally(version, slug, token);
+      await createReleaseLocally(version, slug, token, files, !stable);
     }
     console.log(`\n✓ ${tag} yayınlandı (yerel mod).\n`);
+    if (!stable) {
+      console.log(
+        "  ! Yerel mod yalnızca bu platformun paketlerini ürettiği için ön sürüm\n" +
+          "    (prerelease) olarak işaretlendi; kararlı kanal bunu görmez.\n" +
+          "    Kararlı yayın için --stable ekleyin; tüm platformlar için CI kullanın.\n",
+      );
+    } else {
+      console.log(
+        "  ! Yerel mod yalnızca bu platformun paketlerini yükler. Tüm platformlar için CI kullanın.\n",
+      );
+    }
+    if (!noPush) {
+      console.log(
+        "  ! Etiket push edildiği için release workflow'u da tetiklendi.\n" +
+          "    Yalnızca yerel yayın istiyorsanız --no-push kullanın.\n",
+      );
+    }
     return;
   }
 
@@ -266,7 +352,7 @@ async function main() {
     console.log(`  git tag -a ${tag} -m "Sürüm ${version}"`);
     console.log(`  git push origin ${branch}`);
     console.log(`  git push origin ${tag}`);
-    console.log("  → GitHub Actions .deb derleyip release'e ekleyecek.");
+    console.log("  → GitHub Actions güncelleme paketlerini derleyip release deposuna ekleyecek.");
     return;
   }
 

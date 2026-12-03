@@ -60,6 +60,7 @@ export function demoState(): Persisted {
       usageRefreshS: 20,
       theme: "dark",
       updateMode: "release",
+      updateServerUrl: "",
       updateReleaseRepo: "DotTechProject/dor",
       updateGitDir: "",
       updateGitBranch: "master",
