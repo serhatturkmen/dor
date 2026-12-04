@@ -95,7 +95,13 @@ export function SessionCard({
     // Şirket portalı kartları sabittir: taşınamaz, boyutlandırılamaz.
     if (session.locked) return;
     const target = event.target as HTMLElement;
-    if (target.closest("button") || target.closest("input") || target.closest(".card-menu")) return;
+    if (
+      target.closest("button") ||
+      target.closest("input") ||
+      target.closest(".card-menu") ||
+      target.closest(".resize-grip")
+    )
+      return;
     if (editing) return;
 
     event.preventDefault();
