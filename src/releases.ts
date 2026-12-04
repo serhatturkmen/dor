@@ -21,6 +21,21 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.1",
+    title: "Koyu tema menüleri ve sağlayıcı seçenekleri",
+    date: "Aralık 2026",
+    highlights: [
+      "Koyu temada açılır menüler artık tema renkleriyle çiziliyor; Ayarlar → Oturumlar → İzin modu gibi seçenekler beyaz kalmıyor ve rahatça okunuyor.",
+      "Sağlayıcı hazır ayarları yenilendi: “Claude oturumu (claude /login)” ile terminalde giriş yaptıysanız ek belirteç gerekmez; “Anthropic API anahtarı” resmî uç noktayı kullanır; “Custom LLM API” uyumlu üçüncü taraf sunucuyu yapılandırır.",
+      "Güncelleme yönteminden geliştirici git seçeneği kaldırıldı; kayıtlar güvenli GitHub Releases akışına taşınır. Depo klasörü, dal ve token alanları artık görünmez.",
+      "Windows kurulum paketleri için isteğe bağlı Authenticode (kod imzalama) desteği eklendi; sertifika tanımlandığında CI paketleri imzalar ve doğrular.",
+    ],
+    notes: [
+      "“Bilinmeyen yayıncı” uyarısı Tauri güncelleme imzasıyla değil, Windows kod imzalama sertifikasıyla ilgilidir. Sertifika tanımlanmazsa uyarı kalır; uygulama işlevi etkilenmez.",
+      "Eski git tabanlı güncelleme ayarı olan kurulumlar ilk açılışta güvenli moda geçer.",
+    ],
+  },
+  {
     version: "1.0.0",
     title: "İlk kararlı sürüm",
     date: "Aralık 2026",

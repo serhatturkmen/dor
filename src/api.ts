@@ -26,7 +26,7 @@ import type {
 } from "./types";
 import type { SessionActivity } from "./sync";
 
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.0.1";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
