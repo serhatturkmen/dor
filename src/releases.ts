@@ -21,6 +21,18 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.4",
+    title: "Kart yeniden boyutlandırma düzeltmesi",
+    date: "Aralık 2026",
+    highlights: [
+      "Kart köşesindeki boyutlandırma tutamağı (resize handle) tıklandığında sürüklemeyle çakışıyordu; bunu düzeltip kartları yeniden boyutlandırabilirsiniz.",
+      "Boyutlandırma sırasında fare/pen yakalama daha güvenilir hale getirildi (z-index ve touch-action: none).",
+    ],
+    notes: [
+      "Bu sürüm 1.0.3 üzerine bir düzeltmedir; çoklu dil desteği ve diğer 1.0.3 özellikleri devam eder.",
+    ],
+  },
+  {
     version: "1.0.3",
     title: "Çoklu dil desteği",
     date: "Aralık 2026",
