@@ -4,6 +4,14 @@ Dot Orkestraci Robot
 
 ![Teknoloji](https://img.shields.io/badge/Tauri-2-24C8DB) ![React](https://img.shields.io/badge/React-19-61DAFB) ![Rust](https://img.shields.io/badge/Rust-stable-000000)
 
+## Ekran görüntüleri
+
+| Dil seçimi (ilk açılış) | Ana sayfa (kart panosu) |
+|---|---|
+| ![Dil seçimi ekranı](docs/screenshots/readme-01-whats-new.jpg) | ![Ana sayfa kart panosu](docs/screenshots/readme-02-main-board.jpg) |
+
+> İlk açılışta 6 dil (Türkçe, İngilizce, Almanca, İspança, Fransızca, Rusça) arasından seçim yapılır; seçimi daha sonra Ayarlar → Genel'den değiştirebilirsiniz.
+
 ## Neler yapıyor?
 
 - **Kart panosu** — her Claude Code oturumu bir kart. Kartlar sürüklenir, köşesinden boyutlandırılır, konum ve boyut kalıcı saklanır. Kartlar tuval sınırları içinde kalır; kenarlarda ~1 cm dış boşluk korunur. Pano yalnızca kartlar ekrana sığmadığında kaydırılır.

@@ -1,7 +1,7 @@
 {
   "name": "dot-orkestraci",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.6",
   "type": "module",
   "description": "Dot Orkestraci Robot — Claude Code oturum orkestrasyonu",
   "license": "SEE LICENSE IN LICENSE",

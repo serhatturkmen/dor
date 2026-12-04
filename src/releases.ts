@@ -21,6 +21,18 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.6",
+    title: "README ekran görüntüleri",
+    date: "Aralık 2026",
+    highlights: [
+      "README'ye uygulama ekran görüntüleri eklendi: dil seçimi (ilk açılış) ve ana kart panosu.",
+      "Yeni kullanıcılar uygulamanın görünümünü ve akışını ilk bakışta görebilir.",
+    ],
+    notes: [
+      "Bu sürüm sadece dokümantasyon iyileştirmesi içerir; kodda işlevsel değişiklik yoktur.",
+    ],
+  },
+  {
     version: "1.0.5",
     title: "Kişisel kullanım lisansı",
     date: "Aralık 2026",
