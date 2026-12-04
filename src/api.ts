@@ -30,7 +30,7 @@ import type { SessionActivity } from "./sync";
 import { t } from "./i18n";
 
 
-export const APP_VERSION = "1.0.4";
+export const APP_VERSION = "1.0.5";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?

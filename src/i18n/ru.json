@@ -556,5 +556,6 @@
   "Arayüz şimdi Türkçe, İngilizce, Almanca, İspanyolca, Fransızca ve Rusça’da kullanılabilir.": "Интерфейс теперь доступен на турецком, английском, немецком, испанском, французском и русском языках.",
   "İlk açılışta dil seçilir; daha sonra Ayarlar → Genel bölümünden her zaman değiştirilebilir.": "Язык выбирается при первом запуске; его можно всегда изменить позже в Настройки → Общие.",
   "Şirket portalı ajanlarının ürettiği raporlar ve metinler de seçilen dilde gösterilir.": "Отчеты и текст, сгенерированные агентами корпоративного портала, также отображаются на выбранном языке.",
-  "Dil ayarı state.json’da saklanır; vazgeçilirse önceki dile dönülür.": "Настройка языка сохраняется в state.json; при отмене возвращается к предыдущему языку."
+  "Dil ayarı state.json’da saklanır; vazgeçilirse önceki dile dönülür.": "Настройка языка сохраняется в state.json; при отмене возвращается к предыдущему языку.",
+  "Lisans": "Лицензия: Личное использование / Коммерческое использование ограничено"
 }

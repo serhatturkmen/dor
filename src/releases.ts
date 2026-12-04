@@ -21,6 +21,19 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.5",
+    title: "Kişisel kullanım lisansı",
+    date: "Aralık 2026",
+    highlights: [
+      "Uygulama artık kişisel (ticari olmayan) kullanım için ücretsiz; ticari kullanım kısıtlıdır.",
+      "LICENSE dosyası eklendi; Ayarlar → Hakkında bölümünden lisans bilgisine erişilebilir.",
+      "README ve package.json lisans bilgisi güncellendi.",
+    ],
+    notes: [
+      "Bu lisans OSI tarafından onaylanmış açık kaynak lisansı değildir; ticari kullanım izni gerektirir.",
+    ],
+  },
+  {
     version: "1.0.4",
     title: "Kart yeniden boyutlandırma düzeltmesi",
     date: "Aralık 2026",

@@ -556,5 +556,6 @@
   "Arayüz şimdi Türkçe, İngilizce, Almanca, İspanyolca, Fransızca ve Rusça’da kullanılabilir.": "L'interface est désormais disponible en turc, anglais, allemand, espagnol, français et russe.",
   "İlk açılışta dil seçilir; daha sonra Ayarlar → Genel bölümünden her zaman değiştirilebilir.": "La langue est choisie au premier lancement ; elle peut toujours être modifiée plus tard dans Paramètres → Général.",
   "Şirket portalı ajanlarının ürettiği raporlar ve metinler de seçilen dilde gösterilir.": "Les rapports et textes générés par les agents du portail entreprise sont également affichés dans la langue sélectionnée.",
-  "Dil ayarı state.json’da saklanır; vazgeçilirse önceki dile dönülür.": "Le paramètre de langue est enregistré dans state.json ; en cas d'annulation, il revient à la langue précédente."
+  "Dil ayarı state.json’da saklanır; vazgeçilirse önceki dile dönülür.": "Le paramètre de langue est enregistré dans state.json ; en cas d'annulation, il revient à la langue précédente.",
+  "Lisans": "Licence : Usage personnel / Usage commercial restreint"
 }

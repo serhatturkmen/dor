@@ -501,4 +501,4 @@ Gerek ana sayfadaki hızlı kutuda gerek sohbet penceresindeki mesaj alanında `
 
 ## Lisans
 
-MIT
+Kişisel kullanım için ücretsiz; ticari kullanım kısıtlıdır. Ayrıntılar için `LICENSE` dosyasına bakın.
