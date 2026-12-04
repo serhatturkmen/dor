@@ -71,6 +71,8 @@ export interface Settings {
   speechVoice: string;
   /** Seslendirmede kullanılan model (varsayılan `voxcpm2`). */
   speechModel: string;
+  /** Arayüz dili (`tr`, `en`, `de`, `es`, `fr`, `ru`). Boşsa ilk açılışta sorulur. */
+  language: string;
 }
 
 /** Sağlayıcı hazır ayarları. */

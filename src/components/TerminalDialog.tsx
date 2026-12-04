@@ -4,6 +4,8 @@ import { api, shorten } from "../api";
 import { registerTextInput } from "../focus";
 import type { Session, Settings } from "../types";
 import { IconClose, IconSend } from "./Icons";
+import { t } from "../i18n";
+
 
 interface TerminalDialogProps {
   session: Session;
@@ -55,10 +57,10 @@ export function TerminalDialog({
       // düşmemesi için yalnızca gerçekten metin varsa satırlara bölünür.
       const text = (result.output || "").replace(/\s+$/, "");
       const lines = text ? text.split("\n") : [];
-      const tail = result.code !== 0 ? [`(çıkış kodu ${result.code})`] : [];
-      onAppend(lines.length === 0 && tail.length === 0 ? ["(çıktı yok)"] : [...lines, ...tail]);
+      const tail = result.code !== 0 ? [t("(çıkış kodu {0})", { 0: result.code })] : [];
+      onAppend(lines.length === 0 && tail.length === 0 ? [t("(çıktı yok)")] : [...lines, ...tail]);
     } catch (err) {
-      onAppend([`Komut çalıştırılamadı: ${String(err)}`]);
+      onAppend([t("Komut çalıştırılamadı: {0}", { 0: String(err) })]);
     } finally {
       setBusy(false);
     }
@@ -88,13 +90,12 @@ export function TerminalDialog({
             <div className="chat-head-text">
               <div className="chat-title">{session.name}</div>
               <div className="chat-sub" title={session.cwd}>
-                {shorten(session.cwd || "—", 72)} · terminal
-              </div>
+                {shorten(session.cwd || "—", 72)} {" "}{t("· terminal")}{" "}</div>
             </div>
           </div>
           <div className="chat-head-right">
-            <span className="pill">{busy ? "ÇALIŞIYOR" : "HAZIR"}</span>
-            <button className="icon-btn" onClick={onClose} title="Kapat">
+            <span className="pill">{busy ? t("ÇALIŞIYOR") : "HAZIR"}</span>
+            <button className="icon-btn" onClick={onClose} title={t("Kapat")}>
               <IconClose />
             </button>
           </div>
@@ -103,9 +104,8 @@ export function TerminalDialog({
         <div className="terminal-body" ref={bodyRef}>
           {log.length === 0 ? (
             <div className="terminal-hint">
-              Aşağıya bir komut yaz. Komutlar <code>{shorten(session.cwd || "—", 48)}</code>{" "}
-              klasöründe tek seferlik çalıştırılır.
-            </div>
+              {" "}{t("Aşağıya bir komut yaz. Komutlar")}{" "}<code>{shorten(session.cwd || "—", 48)}</code>{" "}
+              {" "}{t("klasöründe tek seferlik çalıştırılır.")}{" "}</div>
           ) : (
             log.map((line, index) => (
               <div className="terminal-line" key={index}>
@@ -115,8 +115,7 @@ export function TerminalDialog({
           )}
           {busy ? (
             <div className="terminal-line terminal-busy">
-              <span className="terminal-caret" /> çalışıyor…
-            </div>
+              <span className="terminal-caret" /> {" "}{t("çalışıyor…")}{" "}</div>
           ) : null}
         </div>
 
@@ -126,7 +125,7 @@ export function TerminalDialog({
             <input
               ref={inputRef}
               className="composer-input terminal-input"
-              placeholder="komut yaz…  (Enter çalıştır)"
+              placeholder={t("komut yaz…  (Enter çalıştır)")}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -143,13 +142,13 @@ export function TerminalDialog({
               className="send-btn"
               onClick={() => void run()}
               disabled={busy || !draft.trim()}
-              title="Çalıştır (Enter)"
+              title={t("Çalıştır (Enter)")}
             >
               <IconSend />
             </button>
           </div>
           <div className="composer-hint">
-            {history.length ? `son komut: ${shorten(history[history.length - 1], 64)}` : "Hazır · Enter ile çalıştır"}
+            {history.length ? `son komut: ${shorten(history[history.length - 1], 64)}` : t("Hazır · Enter ile çalıştır")}
           </div>
         </footer>
       </div>

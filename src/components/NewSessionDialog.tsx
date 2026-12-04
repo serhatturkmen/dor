@@ -5,6 +5,8 @@ import { ACCENTS, IS_TAURI, PERMISSION_MODES, accentColor } from "../api";
 import type { Accent, Settings } from "../types";
 import { Modal } from "./Modal";
 import { IconFolder } from "./Icons";
+import { t } from "../i18n";
+
 
 export interface NewSessionData {
   name: string;
@@ -40,7 +42,7 @@ export function NewSessionDialog({
 
   const pickFolder = async () => {
     if (!IS_TAURI) {
-      const typed = window.prompt("Çalışma klasörü yolu", cwd || "/home/");
+      const typed = window.prompt(t("Çalışma klasörü yolu"), cwd || "/home/");
       if (typed) {
         setCwd(typed);
         onCwdChange?.(typed);
@@ -51,7 +53,7 @@ export function NewSessionDialog({
       const picked = await open({
         directory: true,
         multiple: false,
-        title: "Çalışma klasörü seç",
+        title: t("Çalışma klasörü seç"),
         defaultPath: cwd || undefined,
       });
       if (typeof picked === "string") {
@@ -76,60 +78,57 @@ export function NewSessionDialog({
 
   return (
     <Modal
-      title="Yeni oturum"
-      subtitle="Claude Code oturumu bir çalışma klasörüne bağlanır."
+      title={t("Yeni oturum")}
+      subtitle={t("Claude Code oturumu bir çalışma klasörüne bağlanır.")}
       onClose={onClose}
       width={620}
       footer={
         <>
           <button className="ghost-btn lg" onClick={onClose}>
-            Vazgeç
-          </button>
+            {" "}{t("Vazgeç")}{" "}</button>
           <button className="primary-btn" onClick={submit}>
-            Oluştur
-          </button>
+            {" "}{t("Oluştur")}{" "}</button>
         </>
       }
     >
       <div className="form">
         <label className="field">
-          <span className="field-label">Oturum adı</span>
+          <span className="field-label">{t("Oturum adı")}</span>
           <input
             className="input"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Örn. API refactor"
+            placeholder={t("Örn. API refactor")}
           />
         </label>
 
         <label className="field">
-          <span className="field-label">Çalışma klasörü</span>
+          <span className="field-label">{t("Çalışma klasörü")}</span>
           <div className="input-row">
             <input
               className="input mono"
               value={cwd}
               onChange={(event) => setCwd(event.target.value)}
-              placeholder="Boş bırakılırsa ev dizini"
+              placeholder={t("Boş bırakılırsa ev dizini")}
             />
             <button className="secondary-btn" onClick={pickFolder} type="button">
               <IconFolder size={14} />
-              Seç
-            </button>
+              {" "}{t("Seç")}{" "}</button>
           </div>
         </label>
 
         <div className="field-row">
           <label className="field">
-            <span className="field-label">Model</span>
+            <span className="field-label">{t("Model")}</span>
             <input
               className="input"
               value={model}
               onChange={(event) => setModel(event.target.value)}
-              placeholder="varsayılan"
+              placeholder={t("varsayılan")}
             />
           </label>
           <label className="field">
-            <span className="field-label">İzin modu</span>
+            <span className="field-label">{t("İzin modu")}</span>
             <select
               className="input"
               value={permissionMode}
@@ -137,7 +136,7 @@ export function NewSessionDialog({
             >
               {PERMISSION_MODES.map((mode) => (
                 <option key={mode.value} value={mode.value}>
-                  {mode.label}
+                  {t(mode.label)}
                 </option>
               ))}
             </select>
@@ -145,7 +144,7 @@ export function NewSessionDialog({
         </div>
 
         <div className="field">
-          <span className="field-label">Renk</span>
+          <span className="field-label">{t("Renk")}</span>
           <div className="swatches">
             {ACCENTS.map((item) => (
               <button
@@ -161,13 +160,13 @@ export function NewSessionDialog({
         </div>
 
         <label className="field">
-          <span className="field-label">İlk mesaj (isteğe bağlı)</span>
+          <span className="field-label">{t("İlk mesaj (isteğe bağlı)")}</span>
           <textarea
             className="input textarea"
             rows={3}
             value={firstMessage}
             onChange={(event) => setFirstMessage(event.target.value)}
-            placeholder="Örn. Bu projeyi incele ve özetle."
+            placeholder={t("Örn. Bu projeyi incele ve özetle.")}
           />
         </label>
       </div>

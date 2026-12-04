@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 
 import { IconClose } from "./Icons";
+import { t } from "../i18n";
+
 
 interface ModalProps {
   title: string;
@@ -35,7 +37,7 @@ export function Modal({ title, subtitle, onClose, children, footer, width = 580,
             <div className="modal-title">{title}</div>
             {subtitle ? <div className="modal-sub">{subtitle}</div> : null}
           </div>
-          <button className="icon-btn" onClick={onClose} title="Kapat">
+          <button className="icon-btn" onClick={onClose} title={t("Kapat")}>
             <IconClose />
           </button>
         </div>

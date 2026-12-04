@@ -21,6 +21,19 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.3",
+    title: "Çoklu dil desteği",
+    date: "Aralık 2026",
+    highlights: [
+      "Arayüz şimdi Türkçe, İngilizce, Almanca, İspanyolca, Fransızca ve Rusça’da kullanılabilir.",
+      "İlk açılışta dil seçilir; daha sonra Ayarlar → Genel bölümünden her zaman değiştirilebilir.",
+      "Şirket portalı ajanlarının ürettiği raporlar ve metinler de seçilen dilde gösterilir.",
+    ],
+    notes: [
+      "Dil ayarı state.json’da saklanır; vazgeçilirse önceki dile dönülür.",
+    ],
+  },
+  {
     version: "1.0.2",
     title: "Sağlayıcı, seslendirme ve yenilikler sayfası",
     date: "Aralık 2026",

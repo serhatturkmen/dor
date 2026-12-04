@@ -1,4 +1,6 @@
 import type { SlashMatch } from "../slash";
+import { t } from "../i18n";
+
 
 interface SlashMenuProps {
   items: SlashMatch[];
@@ -14,8 +16,8 @@ export function SlashMenu({ items, active, onPick, onHover }: SlashMenuProps) {
   return (
     <div className="slash-menu" onPointerDown={(event) => event.stopPropagation()}>
       <div className="slash-head">
-        <span className="slash-title">KOMUTLAR</span>
-        <span className="slash-hint">↑↓ seç · Enter uygula · Esc kapat</span>
+        <span className="slash-title">{t("KOMUTLAR")}</span>
+        <span className="slash-hint">{t("↑↓ seç · Enter uygula · Esc kapat")}</span>
       </div>
       <div className="slash-list">
         {items.map((item, index) => (
@@ -28,7 +30,7 @@ export function SlashMenu({ items, active, onPick, onHover }: SlashMenuProps) {
           >
             <span className="slash-name">{item.command.name}</span>
             {item.command.args ? <span className="slash-args">{item.command.args}</span> : null}
-            <span className="slash-desc">{item.command.description}</span>
+            <span className="slash-desc">{t(item.command.description)}</span>
           </button>
         ))}
       </div>

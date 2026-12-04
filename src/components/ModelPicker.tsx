@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { Settings } from "../types";
 import { IconSpark } from "./Icons";
+import { t } from "../i18n";
+
 
 /** Sağlayıcı ayarlarındaki model değişkenleri (etiketleriyle). */
 const ENV_MODEL_KEYS: { key: string; tag: string }[] = [
@@ -45,8 +47,8 @@ export function ModelPicker({ model, settings, onChange }: ModelPickerProps) {
     const list: ModelOption[] = [
       {
         value: "",
-        label: "Varsayılan",
-        hint: defaultModel ? `→ ${defaultModel}` : envDefault ? `→ ${envDefault}` : "CLI varsayılanı",
+        label: t("Varsayılan"),
+        hint: defaultModel ? `→ ${defaultModel}` : envDefault ? `→ ${envDefault}` : t("CLI varsayılanı"),
       },
     ];
 
@@ -60,7 +62,7 @@ export function ModelPicker({ model, settings, onChange }: ModelPickerProps) {
       list.push({
         value: alias,
         label: alias,
-        hint: mapped ? `→ ${mapped}` : "Claude takma adı",
+        hint: mapped ? `→ ${mapped}` : t("Claude takma adı"),
       });
     }
 
@@ -104,11 +106,11 @@ export function ModelPicker({ model, settings, onChange }: ModelPickerProps) {
           setOpen((value) => !value);
           setCustomMode(false);
         }}
-        title="Model seç"
+        title={t("Model seç")}
         type="button"
       >
         <IconSpark size={12} />
-        <span className="model-btn-label">{model || "Varsayılan"}</span>
+        <span className="model-btn-label">{model || t("Varsayılan")}</span>
         <span className="model-caret">▾</span>
       </button>
 
@@ -116,7 +118,7 @@ export function ModelPicker({ model, settings, onChange }: ModelPickerProps) {
         <>
           <div className="model-menu-backdrop" onPointerDown={close} />
           <div className="model-menu" onPointerDown={(event) => event.stopPropagation()}>
-            <div className="menu-label">MODEL</div>
+            <div className="menu-label">{t("MODEL")}</div>
             <div className="model-menu-list">
               {options.map((option) => (
                 <button
@@ -136,7 +138,7 @@ export function ModelPicker({ model, settings, onChange }: ModelPickerProps) {
                   className="input mono"
                   autoFocus
                   value={customModel}
-                  placeholder="örn. glm-5.3"
+                  placeholder={t("örn. glm-5.3")}
                   onChange={(event) => setCustomModel(event.target.value)}
                   onKeyDown={(event) => {
                     event.stopPropagation();
@@ -159,8 +161,7 @@ export function ModelPicker({ model, settings, onChange }: ModelPickerProps) {
                     if (value) pick(value);
                   }}
                 >
-                  Uygula
-                </button>
+                  {" "}{t("Uygula")}{" "}</button>
               </div>
             ) : (
               <button
@@ -170,8 +171,7 @@ export function ModelPicker({ model, settings, onChange }: ModelPickerProps) {
                   setCustomModel(model);
                 }}
               >
-                Özel model…
-              </button>
+                {" "}{t("Özel model…")}{" "}</button>
             )}
           </div>
         </>

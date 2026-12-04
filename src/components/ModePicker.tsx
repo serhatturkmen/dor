@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { IconMessage, IconSpark, IconTerminal } from "./Icons";
+import { t } from "../i18n";
+
 
 export type ComposerMode = "chat" | "company" | "terminal";
 
@@ -62,11 +64,11 @@ export function ModePicker({ mode, onChange }: ModePickerProps) {
       <button
         className={`mode-btn ${open ? "open" : ""} mode-${mode}`}
         onClick={() => setOpen((value) => !value)}
-        title="Çalışma modu seç"
+        title={t("Çalışma modu seç")}
         type="button"
       >
         {current.icon(13)}
-        <span className="mode-btn-label">{current.label}</span>
+        <span className="mode-btn-label">{t(current.label)}</span>
         <span className="mode-caret">▾</span>
       </button>
 
@@ -74,7 +76,7 @@ export function ModePicker({ mode, onChange }: ModePickerProps) {
         <>
           <div className="model-menu-backdrop" onPointerDown={close} />
           <div className="model-menu mode-menu" onPointerDown={(event) => event.stopPropagation()}>
-            <div className="menu-label">ÇALIŞMA MODU</div>
+            <div className="menu-label">{t("ÇALIŞMA MODU")}</div>
             {MODES.map((item) => (
               <button
                 key={item.value}
@@ -86,8 +88,8 @@ export function ModePicker({ mode, onChange }: ModePickerProps) {
               >
                 <span className="mode-item-icon">{item.icon(14)}</span>
                 <span className="mode-item-text">
-                  <span className="mode-item-label">{item.label}</span>
-                  <span className="mode-item-hint">{item.hint}</span>
+                  <span className="mode-item-label">{t(item.label)}</span>
+                  <span className="mode-item-hint">{t(item.hint)}</span>
                 </span>
                 {mode === item.value ? <span className="mode-item-check">✓</span> : null}
               </button>

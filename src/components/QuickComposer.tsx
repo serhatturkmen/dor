@@ -9,6 +9,8 @@ import { ModelPicker } from "./ModelPicker";
 import { ModePicker, type ComposerMode } from "./ModePicker";
 import { SlashMenu } from "./SlashMenu";
 import { applySlash, matchSlash, type SlashMatch } from "../slash";
+import { t } from "../i18n";
+
 
 interface QuickComposerProps {
   settings: Settings;
@@ -61,7 +63,7 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
 
   const pickFolder = async () => {
     if (!IS_TAURI) {
-      const typed = window.prompt("Proje klasörü yolu", cwd || "/home/");
+      const typed = window.prompt(t("Proje klasörü yolu"), cwd || "/home/");
       if (typed) chooseCwd(typed);
       return;
     }
@@ -69,7 +71,7 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
       const picked = await open({
         directory: true,
         multiple: false,
-        title: "Proje klasörü seç",
+        title: t("Proje klasörü seç"),
         defaultPath: cwd || undefined,
       });
       if (typeof picked === "string") chooseCwd(picked);
@@ -139,14 +141,14 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
       <div className="quick-head">
         <span className="quick-label">
           <IconSpark size={11} />
-          Yeni {mode === "company" ? "proje" : mode === "terminal" ? "terminal" : "oturum"}
+          {" "}{t("Yeni")}{" "}{mode === "company" ? t("proje") : mode === "terminal" ? t("terminal") : t("oturum")}
         </span>
         <span className="quick-hint">
           {mode === "company"
-            ? "Fikri yaz · 5 ekip otomatik çalışır · Enter ile başlat"
+            ? t("Fikri yaz · 5 ekip otomatik çalışır · Enter ile başlat")
             : mode === "terminal"
-              ? "Komutu yaz · Enter ile terminal kartı aç"
-              : "Enter ile gönder · Shift+Enter yeni satır · Mesaj yeni bir kart açar"}
+              ? t("Komutu yaz · Enter ile terminal kartı aç")
+              : t("Enter ile gönder · Shift+Enter yeni satır · Mesaj yeni bir kart açar")}
         </span>
       </div>
       <div className="composer-box">
@@ -162,10 +164,10 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
           className="cwd-btn"
           onClick={pickFolder}
           type="button"
-          title={cwd ? `Proje klasörü: ${cwd}` : "Proje klasörü seç"}
+          title={cwd ? t("Proje klasörü: {0}", { 0: cwd }) : t("Proje klasörü seç")}
         >
           <IconFolder size={13} />
-          <span className="cwd-btn-label">{folderName(cwd) || "Klasör"}</span>
+          <span className="cwd-btn-label">{folderName(cwd) || t("Klasör")}</span>
         </button>
         <ModePicker mode={mode} onChange={setMode} />
         <ModelPicker model={model} settings={settings} onChange={setModel} />
@@ -174,10 +176,10 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
           className="composer-input"
           placeholder={
             mode === "company"
-              ? "Uygulama fikrini yaz…  (örn. kafe sipariş uygulaması)"
+              ? t("Uygulama fikrini yaz…  (örn. kafe sipariş uygulaması)")
               : mode === "terminal"
-                ? "Çalıştırılacak komutu yaz…  (örn. npm test)"
-                : "Ne yapmak istersin?  (Enter gönder · Shift+Enter yeni satır)"
+                ? t("Çalıştırılacak komutu yaz…  (örn. npm test)")
+                : t("Ne yapmak istersin?  (Enter gönder · Shift+Enter yeni satır)")
           }
           value={draft}
           onChange={grow}
@@ -190,10 +192,10 @@ export function QuickComposer({ settings, onStart, onCwdChange }: QuickComposerP
           onClick={submit}
           title={
             mode === "company"
-              ? "Şirket portalını başlat (Enter)"
+              ? t("Şirket portalını başlat (Enter)")
               : mode === "terminal"
-                ? "Terminal kartı aç (Enter)"
-                : "Yeni oturum başlat (Enter)"
+                ? t("Terminal kartı aç (Enter)")
+                : t("Yeni oturum başlat (Enter)")
           }
         >
           <IconSend />

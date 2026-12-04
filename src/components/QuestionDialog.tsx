@@ -2,6 +2,8 @@ import { useState } from "react";
 
 import type { PermissionRequest, QuestionSpec, Session } from "../types";
 import { Modal } from "./Modal";
+import { t } from "../i18n";
+
 
 interface QuestionDialogProps {
   request: PermissionRequest;
@@ -76,19 +78,17 @@ export function QuestionDialog({
 
   return (
     <Modal
-      title="Claude bir soru soruyor"
-      subtitle={`${session?.name ?? "Oturum"} · seçimini yap`}
+      title={t("Claude bir soru soruyor")}
+      subtitle={t("{0} · seçimini yap", { 0: session?.name ?? t("Oturum") })}
       onClose={onDecline}
       width={560}
       footer={
         <>
           <button className="ghost-btn lg" onClick={onDecline}>
-            Vazgeç
-          </button>
+            {" "}{t("Vazgeç")}{" "}</button>
           {instant ? null : (
             <button className="primary-btn" disabled={!ready} onClick={submit}>
-              Gönder
-            </button>
+              {" "}{t("Gönder")}{" "}</button>
           )}
         </>
       }
@@ -116,7 +116,7 @@ export function QuestionDialog({
                 <input
                   className="input"
                   value={other[index] ?? ""}
-                  placeholder="Diğer — kendi cevabını yaz"
+                  placeholder={t("Diğer — kendi cevabını yaz")}
                   onChange={(event) =>
                     setOther((prev) => ({ ...prev, [index]: event.target.value }))
                   }
@@ -133,8 +133,7 @@ export function QuestionDialog({
         ))}
 
         <div className="permission-hint">
-          Seçimin Claude'a terminalden yapılmış gibi iletilir.
-          {multiSelectHint(questions)}
+          {" "}{t("Seçimin Claude'a terminalden yapılmış gibi iletilir.")}{" "}{multiSelectHint(questions)}
           {queued > 0 ? ` · ${queued} onay daha bekliyor` : ""}
         </div>
       </div>
@@ -144,6 +143,6 @@ export function QuestionDialog({
 
 function multiSelectHint(questions: QuestionSpec[]): string {
   return questions.some((spec) => spec.multiSelect)
-    ? " Çok seçimli sorularda birden fazla seçenek işaretleyebilirsin."
+    ? t(" Çok seçimli sorularda birden fazla seçenek işaretleyebilirsin.")
     : "";
 }

@@ -128,6 +128,8 @@ pub struct Settings {
     pub speech_voice: String,
     /// Seslendirmede kullanılan model (varsayılan `voxcpm2`).
     pub speech_model: String,
+    /// Arayüz dili (`tr`, `en`, `de`, `es`, `fr`, `ru`). Boşsa ilk açılışta sorulur.
+    pub language: String,
 }
 
 impl Default for Settings {
@@ -161,6 +163,7 @@ impl Default for Settings {
             provider_mode: String::new(),
             speech_voice: "deniz".into(),
             speech_model: "voxcpm2".into(),
+            language: String::new(),
         }
     }
 }

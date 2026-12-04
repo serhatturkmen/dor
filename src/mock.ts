@@ -71,6 +71,7 @@ export function demoState(): Persisted {
       providerMode: "login",
       speechVoice: "deniz",
       speechModel: "voxcpm2",
+      language: "",
     },
     sessions: [
       session({

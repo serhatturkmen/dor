@@ -42,6 +42,7 @@ import { QuickComposer } from "./components/QuickComposer";
 import type { ComposerMode } from "./components/ModePicker";
 import { SessionCard } from "./components/SessionCard";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { LanguageGate } from "./components/LanguageGate";
 import { TopBar, type UpdatePhase } from "./components/TopBar";
 import { ReleaseNotesPage } from "./components/ReleaseNotesPage";
 import { focusActiveTextInput, isTypingTarget } from "./focus";
@@ -92,6 +93,8 @@ import {
   portalPageName,
   resetCompanySession,
 } from "./company";
+import { initLanguage, isLanguage, setLanguage, t, useLanguage, type Language } from "./i18n";
+
 
 /** Tuval kenarında bırakılacak dış boşluk (~1 cm). */
 const CANVAS_PAD = CARD_MARGIN;
@@ -103,7 +106,7 @@ function sessionFromDiscovered(
 ): Session {
   return {
     id: item.id,
-    name: shorten(item.title, 46) || "İçe aktarılan oturum",
+    name: shorten(item.title, 46) || t("İçe aktarılan oturum"),
     cwd: item.cwd,
     model: item.model,
     permissionMode: defaultPermission,
@@ -155,6 +158,8 @@ function resolveBoardPage(current: Persisted): { pageId: string; pages: BoardPag
 }
 
 export default function App() {
+  // Dil değişiminde tüm ağacın yeniden çizilmesini sağlar.
+  useLanguage();
   const [state, setState] = useState<Persisted | null>(null);
   const [usage, setUsage] = useState<UsageSnapshot | null>(null);
   const [usageNonce, setUsageNonce] = useState(0);
@@ -310,7 +315,7 @@ export default function App() {
       showToast(message);
       await refreshClaudeStatus(settings);
     } catch (err) {
-      showToast(`Claude Code kurulamadı: ${String(err)}`, "error");
+      showToast(t("Claude Code kurulamadı: {0}", { 0: String(err) }), "error");
       await refreshClaudeStatus(settings);
     } finally {
       setClaudeRetrying(false);
@@ -324,7 +329,7 @@ export default function App() {
       const silent = options?.silent ?? false;
       if (!settings || updateBusy.current) return;
       if (settings.updateMode === "off") {
-        if (!silent) showToast("Güncelleme kapalı (Ayarlar → Güncelleme).");
+        if (!silent) showToast(t("Güncelleme kapalı (Ayarlar → Güncelleme)."));
         return;
       }
 
@@ -342,13 +347,13 @@ export default function App() {
         if (!silent) {
           showToast(
             result.available
-              ? "Yeni sürüm hazır. Kurmak için yeşil indirme okuna bas."
-              : "Uygulama güncel.",
+              ? t("Yeni sürüm hazır. Kurmak için yeşil indirme okuna bas.")
+              : t("Uygulama güncel."),
           );
         }
       } catch (err) {
         setUpdatePhase("idle");
-        if (!silent) showToast(`Güncelleme kontrol edilemedi: ${String(err)}`, "error");
+        if (!silent) showToast(t("Güncelleme kontrol edilemedi: {0}", { 0: String(err) }), "error");
       } finally {
         updateBusy.current = false;
       }
@@ -364,21 +369,21 @@ export default function App() {
     updateBusy.current = true;
     setUpdatePhase("updating");
     setUpdatePercent(0);
-    showToast("Güncelleniyor… Paket indirilip imza ve SHA-256 ile doğrulanacak.");
+    showToast(t("Güncelleniyor… Paket indirilip imza ve SHA-256 ile doğrulanacak."));
     try {
       await api.updateApply(settings);
       setUpdatePhase("idle");
       setUpdatePercent(100);
-      showToast("Güncelleme kuruldu. Uygulama yeniden başlatılıyor…");
+      showToast(t("Güncelleme kuruldu. Uygulama yeniden başlatılıyor…"));
       window.setTimeout(() => {
         api.restartApp().catch(() => {
-          showToast("Yeniden başlatılamadı; uygulamayı elle aç.", "error");
+          showToast(t("Yeniden başlatılamadı; uygulamayı elle aç."), "error");
         });
       }, 1200);
     } catch (err) {
       setUpdatePhase("ready");
       setUpdatePercent(null);
-      showToast(`Güncelleme başarısız: ${String(err)}`, "error");
+      showToast(t("Güncelleme başarısız: {0}", { 0: String(err) }), "error");
     } finally {
       updateBusy.current = false;
     }
@@ -472,7 +477,7 @@ export default function App() {
           // terminaldeki gibi o anki komutu göstersin.
           updateSession(id, (session) => ({
             ...session,
-            lastPreview: `⚙ ${event.detail || event.name || "araç"}`,
+            lastPreview: `⚙ ${event.detail || event.name || t("araç")}`,
             lastActivity: now(),
           }));
           break;
@@ -486,7 +491,7 @@ export default function App() {
             const request: PermissionRequest = {
               sessionId: id,
               requestId: event.requestId,
-              tool: event.tool || event.name || "Araç",
+              tool: event.tool || event.name || t("Araç"),
               detail: event.detail || "",
               input: event.input,
               blockedPath: event.blockedPath || undefined,
@@ -516,7 +521,7 @@ export default function App() {
             lastActivity: now(),
           }));
           // Kart başka sayfada olabilir; kullanıcı sessizce başarısız kalmasın.
-          if (event.isError) notifyFailure(id, event.text, "Claude görevi tamamlayamadı");
+          if (event.isError) notifyFailure(id, event.text, t("Claude görevi tamamlayamadı"));
           setUsageNonce((value) => value + 1);
           {
             const text = event.text || companyBuffers.current[id] || "";
@@ -572,7 +577,7 @@ export default function App() {
             lastPreview: event.text || "Hata",
             lastActivity: now(),
           }));
-          notifyFailure(id, event.text, "Bir hata oluştu");
+          notifyFailure(id, event.text, t("Bir hata oluştu"));
           companyFailRef.current(id, event.text);
           break;
         case "exit":
@@ -603,6 +608,8 @@ export default function App() {
       try {
         const loaded = await api.loadState();
         if (!alive) return;
+        // Kayıtlı dili uygula; boşsa ilk açılışta dil kapısı gösterilir.
+        initLanguage(loaded.settings?.language);
         // Eski varsayılan ızgara aralığı (8 px) çok sıktı; 32 px'e taşı.
         if (loaded.settings && loaded.settings.snap === 8) {
           loaded.settings = { ...loaded.settings, snap: 32 };
@@ -667,7 +674,7 @@ export default function App() {
             ? {
                 ...run,
                 status: "paused",
-                message: "Çalışma kesintiye uğradı; Sürdür ile kaldığı yerden devam et.",
+                message: t("Çalışma kesintiye uğradı; Sürdür ile kaldığı yerden devam et."),
               }
             : run,
         );
@@ -804,7 +811,7 @@ export default function App() {
         }
       } catch (err) {
         console.error(err);
-        showToast(`Durum yüklenemedi: ${String(err)}`, "error");
+        showToast(t("Durum yüklenemedi: {0}", { 0: String(err) }), "error");
         setBooted(true);
       }
     })();
@@ -833,7 +840,7 @@ export default function App() {
       })
       .catch((err) => {
         console.warn("olay dinleyici", err);
-        showToast(`Olay dinleyicisi kurulamadı: ${String(err)}`, "error");
+        showToast(t("Olay dinleyicisi kurulamadı: {0}", { 0: String(err) }), "error");
       });
 
     return () => {
@@ -914,7 +921,7 @@ export default function App() {
       lastSaveAt.current = Date.now();
       api.saveState(state).catch((err) => {
         console.warn("kaydetme", err);
-        showToast(`Değişiklikler kaydedilemedi: ${String(err)}`, "error");
+        showToast(t("Değişiklikler kaydedilemedi: {0}", { 0: String(err) }), "error");
       });
     };
     // Normalde 450 ms debounce; ama sürekli akan çıktı kaydı süresiz
@@ -1167,23 +1174,23 @@ export default function App() {
         ),
       };
     });
-    showToast(target ? `${session.name} → ${target.name}` : "Kart taşındı");
+    showToast(target ? `${session.name} → ${target.name}` : t("Kart taşındı"));
   };
 
   const deletePage = (id: string) => {
     if (!state) return;
     const target = pages.find((page) => page.id === id);
     if (target?.kind === "company") {
-      showToast("Şirket portalı sayfası silinemez");
+      showToast(t("Şirket portalı sayfası silinemez"));
       return;
     }
     if (pages.length <= 1) {
-      showToast("En az bir sayfa kalmalı");
+      showToast(t("En az bir sayfa kalmalı"));
       return;
     }
     const count = pageCounts[id] ?? 0;
     if (count > 0) {
-      showToast(`Bu sayfada ${count} kart var; önce kartları kaldır`);
+      showToast(t("Bu sayfada {0} kart var; önce kartları kaldır", { 0: count }));
       return;
     }
     const index = pages.findIndex((page) => page.id === id);
@@ -1197,7 +1204,7 @@ export default function App() {
           }
         : prev,
     );
-    showToast("Sayfa silindi");
+    showToast(t("Sayfa silindi"));
   };
 
   /** Aktif sayfadaki kartları nizami ızgara düzenine dizer. */
@@ -1219,7 +1226,7 @@ export default function App() {
           }
         : prev,
     );
-    showToast("Kartlar hizalandı");
+    showToast(t("Kartlar hizalandı"));
   };
 
   const addSession = useCallback((session: Session) => {
@@ -1360,7 +1367,7 @@ export default function App() {
           lastPreview: String(err),
         }));
         if (session.locked && session.agentRole) companyFailRef.current(session.id, String(err));
-        showToast(`Gönderilemedi: ${String(err)}`, "error");
+        showToast(t("Gönderilemedi: {0}", { 0: String(err) }), "error");
       }
     },
     [running, showToast, updateSession],
@@ -1397,7 +1404,7 @@ export default function App() {
         (item) => item.agentRole === role && item.locked && item.page === run.page,
       );
       if (!session) {
-        showToast(`Şirket portalı: ${role} kartı bulunamadı`, "error");
+        showToast(t("Şirket portalı: {0} kartı bulunamadı", { 0: role }), "error");
         return;
       }
       companyBuffers.current[session.id] = "";
@@ -1460,7 +1467,7 @@ export default function App() {
         for (const key of companyAdvanced.current) {
           if (key.startsWith(`${run.id}:`)) companyAdvanced.current.delete(key);
         }
-        showToast("Şirket portalı: istek ekibe iletildi, döngü başladı");
+        showToast(t("Şirket portalı: istek ekibe iletildi, döngü başladı"));
         window.setTimeout(() => void runCompanyStage(resetRun), 350);
       } finally {
         setCompanyPreparing(false);
@@ -1497,7 +1504,7 @@ export default function App() {
           console.warn("görev listesi okunamadı", err);
         }
         if (tasks && tasks.length > 0) {
-          showToast(`Şirket portalı: ${tasks.length} görev planlandı`);
+          showToast(t("Şirket portalı: {0} görev planlandı", { 0: tasks.length }));
         }
       }
 
@@ -1562,10 +1569,10 @@ export default function App() {
           delete pendingCompanyRequests.current[next.page];
           void startCompanyCycle(next, queued.join("\n\n"));
         } else {
-          showToast("Şirket portalı: proje deploya hazır ✓");
+          showToast(t("Şirket portalı: proje deploya hazır ✓"));
         }
       } else if (next.status === "error") {
-        showToast(`Şirket portalı: ${next.message}`, "error");
+        showToast(t("Şirket portalı: {0}", { 0: next.message }), "error");
       }
     },
     [chatId, runCompanyStage, showToast, startCompanyCycle],
@@ -1584,7 +1591,7 @@ export default function App() {
         sessionId,
         requestId,
         isQuestion ? "deny" : "always",
-        isQuestion ? "Şirket portalı otomatik çalışıyor; kullanıcıya soru sorulamaz." : undefined,
+        isQuestion ? t("Şirket portalı otomatik çalışıyor; kullanıcıya soru sorulamaz.") : undefined,
       )
       .catch(() => undefined);
     return true;
@@ -1602,7 +1609,7 @@ export default function App() {
       if (!role || STAGE_ROLE[run.stage] !== role) return;
       const raw = (text || "").replace(/\s+/g, " ").trim();
       const reason = /login|not logged|giriş/i.test(raw)
-        ? "Claude Code girişi yok. Terminalde `claude` çalıştırıp /login yap."
+        ? t("Claude Code girişi yok. Terminalde `claude` çalıştırıp /login yap.")
         : shorten(raw, 160) || "ajan hata verdi";
       setState((prev) =>
         prev?.companies
@@ -1615,7 +1622,10 @@ export default function App() {
                       // Aşama korunur: "Sürdür" aynı ajanın kaldığı yeri
                       // yeniden çalıştırır ve döngü buradan devam eder.
                       status: "error",
-                      message: `${ROLE_META[role].short} hata verdi: ${reason}`,
+                      message: t("{0} hata verdi: {1}", {
+                        0: t(ROLE_META[role].short),
+                        1: reason,
+                      }),
                       updatedAt: now(),
                     }
                   : item,
@@ -1623,7 +1633,7 @@ export default function App() {
             }
           : prev,
       );
-      showToast(`Şirket portalı: ${ROLE_META[role].short} hata verdi`, "error");
+      showToast(t("Şirket portalı: {0} hata verdi", { 0: t(ROLE_META[role].short) }), "error");
     },
     [showToast],
   );
@@ -1658,11 +1668,11 @@ export default function App() {
         const queue = pendingCompanyRequests.current[run.page] ?? [];
         queue.push(value);
         pendingCompanyRequests.current[run.page] = queue;
-        showToast("Portal çalışıyor: istek sıraya alındı");
+        showToast(t("Portal çalışıyor: istek sıraya alındı"));
         return false;
       }
       if (companyPreparing) {
-        showToast("Portal hazırlanıyor; isteği biraz sonra tekrar yaz", "error");
+        showToast(t("Portal hazırlanıyor; isteği biraz sonra tekrar yaz"), "error");
         return false;
       }
       void startCompanyCycle(run, value);
@@ -1744,10 +1754,10 @@ export default function App() {
           };
         });
         setTerminalId(null);
-        showToast("Şirket portalı başladı · ekip otomatik çalışıyor");
+        showToast(t("Şirket portalı başladı · ekip otomatik çalışıyor"));
         window.setTimeout(() => void runCompanyStage(run, agents), 450);
       } catch (err) {
-        showToast(`Şirket portalı başlatılamadı: ${String(err)}`, "error");
+        showToast(t("Şirket portalı başlatılamadı: {0}", { 0: String(err) }), "error");
       } finally {
         setCompanyPreparing(false);
       }
@@ -1768,7 +1778,7 @@ export default function App() {
     const next: CompanyRun = {
       ...run,
       status: "running",
-      message: `${ROLE_META[role].short} kaldığı yerden devam ediyor…`,
+      message: t("{0} kaldığı yerden devam ediyor…", { 0: t(ROLE_META[role].short) }),
       updatedAt: now(),
     };
     setState((prev) =>
@@ -1813,7 +1823,7 @@ export default function App() {
                 ? {
                     ...item,
                     status: "paused",
-                    message: "Otomatik çalışma durduruldu.",
+                    message: t("Otomatik çalışma durduruldu."),
                     updatedAt: now(),
                   }
                 : item,
@@ -1821,7 +1831,7 @@ export default function App() {
           }
         : prev,
     );
-    showToast("Şirket portalı duraklatıldı");
+    showToast(t("Şirket portalı duraklatıldı"));
   }, [running, showToast]);
 
   /**
@@ -1834,7 +1844,7 @@ export default function App() {
       if (!current || companyPreparing) return;
       const run = (current.companies ?? []).find((item) => item.page === current.activePage);
       if (!run) {
-        showToast("Şirket portalı bulunamadı", "error");
+        showToast(t("Şirket portalı bulunamadı"), "error");
         return;
       }
       const agent = current.sessions.find(
@@ -1907,7 +1917,7 @@ export default function App() {
         activePage: fallback ? fallback.id : nextPages[0].id,
       };
     });
-    showToast("Şirket portalı silindi · çalışma klasörü korundu");
+    showToast(t("Şirket portalı silindi · çalışma klasörü korundu"));
   }, [chatId, running, showToast, terminalId]);
 
   /** Terminal kartı açar (komut verilmişse hemen çalıştırır). */
@@ -1918,7 +1928,7 @@ export default function App() {
       const { pageId, pages: nextPages } = resolveBoardPage(current);
       const onPage = current.sessions.filter((item) => item.page === pageId);
       const spot = findFreeSpot(onPage, CARD_W, CARD_H);
-      const label = shorten(command.replace(/\s+/g, " ").trim(), 46) || "Terminal";
+      const label = shorten(command.replace(/\s+/g, " ").trim(), 46) || t("Terminal");
       const session: Session = {
         id: uid(),
         name: label,
@@ -1956,7 +1966,7 @@ export default function App() {
           : prev,
       );
       setTerminalId(session.id);
-      showToast("Terminal kartı açıldı");
+      showToast(t("Terminal kartı açıldı"));
     },
     [showToast],
   );
@@ -2007,7 +2017,7 @@ export default function App() {
         const accents = ["violet", "cyan", "emerald", "amber", "rose"] as const;
         const session: Session = {
           id: uid(),
-          name: shorten(text.replace(/\s+/g, " ").trim(), 46) || "Yeni oturum",
+          name: shorten(text.replace(/\s+/g, " ").trim(), 46) || t("Yeni oturum"),
           cwd: cwd || active.settings.defaultCwd || "",
           model,
           permissionMode: active.settings.defaultPermissionMode,
@@ -2062,7 +2072,7 @@ export default function App() {
       try {
         await api.respondPermission(request.sessionId, request.requestId, "answer", undefined, answers);
       } catch (err) {
-        showToast(`Yanıt iletilemedi: ${String(err)}`, "error");
+        showToast(t("Yanıt iletilemedi: {0}", { 0: String(err) }), "error");
       }
     },
     [showToast],
@@ -2075,7 +2085,7 @@ export default function App() {
     try {
       await api.stopSession(id);
     } catch (err) {
-      showToast(`Durdurulamadı: ${String(err)}`, "error");
+      showToast(t("Durdurulamadı: {0}", { 0: String(err) }), "error");
     }
   };
 
@@ -2083,7 +2093,7 @@ export default function App() {
   const removeSession = (session: Session) => {
     if (isPortalSession(session, stateRef.current?.pages ?? [])) {
       setDeleteTarget(null);
-      showToast("Şirket portalı oturumları silinemez", "error");
+      showToast(t("Şirket portalı oturumları silinemez"), "error");
       return;
     }
     queuedMessages.current.delete(session.id);
@@ -2100,7 +2110,7 @@ export default function App() {
     setState((prev) =>
       prev ? { ...prev, sessions: prev.sessions.filter((item) => item.id !== session.id) } : prev,
     );
-    showToast("Oturum panodan kaldırıldı · geçmiş korundu");
+    showToast(t("Oturum panodan kaldırıldı · geçmiş korundu"));
   };
 
   /** Kartı kaldırır ve Claude Code transkriptini diskten siler. */
@@ -2108,7 +2118,7 @@ export default function App() {
     const current = stateRef.current;
     if (isPortalSession(session, current?.pages ?? [])) {
       setDeleteTarget(null);
-      showToast("Şirket portalı oturumları silinemez", "error");
+      showToast(t("Şirket portalı oturumları silinemez"), "error");
       return;
     }
     setDeleteTarget(null);
@@ -2125,17 +2135,17 @@ export default function App() {
       const deleted = await api.deleteTranscript(session.id, session.cwd, current.settings);
       showToast(
         deleted
-          ? "Oturum ve geçmişi silindi"
-          : "Kart kaldırıldı · diskte transkript bulunamadı",
+          ? t("Oturum ve geçmişi silindi")
+          : t("Kart kaldırıldı · diskte transkript bulunamadı"),
       );
     } catch (err) {
-      showToast(`Kart kaldırıldı, geçmiş silinemedi: ${String(err)}`, "error");
+      showToast(t("Kart kaldırıldı, geçmiş silinemedi: {0}", { 0: String(err) }), "error");
     }
   };
 
   const duplicateSession = (session: Session) => {
     if (isPortalSession(session, pages)) {
-      showToast("Şirket portalı oturumları kopyalanamaz", "error");
+      showToast(t("Şirket portalı oturumları kopyalanamaz"), "error");
       return;
     }
     const siblings = allSessions.filter((item) => item.page === session.page);
@@ -2159,14 +2169,14 @@ export default function App() {
       terminalLog: [],
     };
     addSession(copy);
-    showToast("Kart kopyalandı");
+    showToast(t("Kart kopyalandı"));
   };
 
   const openTerminal = (session: Session) => {
     if (!state) return;
     api
       .openTerminal(session.cwd, session.id, state.settings)
-      .catch((err) => showToast(`Terminal açılamadı: ${String(err)}`, "error"));
+      .catch((err) => showToast(t("Terminal açılamadı: {0}", { 0: String(err) }), "error"));
   };
 
   const openImport = async () => {
@@ -2177,7 +2187,7 @@ export default function App() {
       const found = await api.discoverSessions(state.settings);
       setDiscovered(found);
     } catch (err) {
-      showToast(`Oturumlar taranamadı: ${String(err)}`, "error");
+      showToast(t("Oturumlar taranamadı: {0}", { 0: String(err) }), "error");
     } finally {
       setDiscoverLoading(false);
     }
@@ -2211,13 +2221,27 @@ export default function App() {
         : prev,
     );
     setModal(null);
-    showToast(`${created.length} oturum içe aktarıldı`);
+    showToast(t("{0} oturum içe aktarıldı", { 0: created.length }));
   };
 
   const saveSettings = (next: Settings) => {
+    if (isLanguage(next.language)) setLanguage(next.language);
     setState((prev) => (prev ? { ...prev, settings: next } : prev));
     setModal(null);
-    showToast("Ayarlar kaydedildi");
+    showToast(t("Ayarlar kaydedildi"));
+  };
+
+  /** İlk açılış dil kapısı: seçimi hemen uygular ve kalıcılaştırır. */
+  const chooseLanguage = (language: Language) => {
+    setLanguage(language);
+    const current = stateRef.current;
+    if (!current) return;
+    const next: Persisted = {
+      ...current,
+      settings: { ...current.settings, language },
+    };
+    setState(next);
+    api.saveState(next).catch((err) => console.warn("dil kaydetme", err));
   };
 
   /** Kart taşıma: tuval sınırları içinde kalır, komşuya binerse en yakın boş yere yapışır. */
@@ -2320,6 +2344,11 @@ export default function App() {
         <div className="spinner" />
       </div>
     );
+  }
+
+  // Dil henüz seçilmemişse (ilk açılış) tam ekran dil seçimi gösterilir.
+  if (!isLanguage(settings.language)) {
+    return <LanguageGate onPick={chooseLanguage} />;
   }
 
   return (
@@ -2434,25 +2463,20 @@ export default function App() {
             <div className="empty-state">
               <div className="empty-card">
                 <img src="/logo.svg" alt="" className="empty-logo" />
-                <div className="empty-title">Bu sayfa henüz boş</div>
+                <div className="empty-title">{t("Bu sayfa henüz boş")}</div>
                 <div className="empty-sub">
-                  Bir çalışma klasörü seçip ilk Claude Code oturumunu başlat ya da mevcut
-                  oturumlarını içe aktar.
-                </div>
+                  {" "}{t("Bir çalışma klasörü seçip ilk Claude Code oturumunu başlat ya da mevcut oturumlarını içe aktar.")}{" "}</div>
                 <div className="empty-actions">
                   <button className="primary-btn" onClick={() => setModal("new")}>
                     <IconPlus size={15} />
-                    Yeni oturum
-                  </button>
+                    {" "}{t("Yeni oturum")}{" "}</button>
                   <button className="secondary-btn" onClick={openImport}>
                     <IconImport size={15} />
-                    Mevcut oturumları içe aktar
-                  </button>
+                    {" "}{t("Mevcut oturumları içe aktar")}{" "}</button>
                 </div>
                 <div className="empty-hint">
                   <IconSpark size={13} />
-                  Kartlar sürüklenir, köşesinden boyutlandırılır; çift tıklayınca sohbet açılır.
-                </div>
+                  {" "}{t("Kartlar sürüklenir, köşesinden boyutlandırılır; çift tıklayınca sohbet açılır.")}{" "}</div>
               </div>
             </div>
           ) : null}
@@ -2467,24 +2491,22 @@ export default function App() {
 
       <footer className="footer">
         <div className="footer-left">
-          <span className="hint">Sürükle · Boyutlandır · Çift tıkla aç · Oklarla gez</span>
+          <span className="hint">{t("Sürükle · Boyutlandır · Çift tıkla aç · Oklarla gez")}</span>
           <span className="hint-sep">•</span>
           <span className="hint">
-            {pages.findIndex((page) => page.id === activePage) + 1}/{pages.length} sayfa
-          </span>
+            {pages.findIndex((page) => page.id === activePage) + 1}/{pages.length} {" "}{t("sayfa")}{" "}</span>
           <span className="hint-sep">•</span>
-          <span className="hint">{fmtInt(sessions.length)} oturum</span>
+          <span className="hint">{fmtInt(sessions.length)} {" "}{t("oturum")}</span>
           <span className="hint-sep">•</span>
-          <span className="hint">{fmtInt(running.size)} çalışıyor</span>
+          <span className="hint">{fmtInt(running.size)} {" "}{t("çalışıyor")}</span>
         </div>
         <div className="footer-right">
-          {!IS_TAURI ? <span className="demo-badge">DEMO · tarayıcı önizlemesi</span> : null}
+          {!IS_TAURI ? <span className="demo-badge">{t("DEMO · tarayıcı önizlemesi")}</span> : null}
           <button className="ghost-btn" onClick={openImport}>
             <IconImport size={13} />
-            İçe aktar
-          </button>
+            {" "}{t("İçe aktar")}{" "}</button>
           <span className="hint">
-            {usage ? `bugün ${fmtTokens(usage.todayTokens)} token · ${fmtInt(usage.todayOutputs)} yanıt` : ""}
+            {usage ? t("bugün {0} token · {1} yanıt", { 0: fmtTokens(usage.todayTokens), 1: fmtInt(usage.todayOutputs) }) : ""}
           </span>
         </div>
       </footer>
@@ -2543,7 +2565,7 @@ export default function App() {
                 queued={queued}
                 onAnswer={(answers) => void answerQuestion(request, answers)}
                 onDecline={() =>
-                  void decidePermission(request, "deny", "Kullanıcı soruyu yanıtlamadı")
+                  void decidePermission(request, "deny", t("Kullanıcı soruyu yanıtlamadı"))
                 }
               />
             );
@@ -2624,15 +2646,13 @@ export default function App() {
         <div className="claude-banner info">
           <span className="spinner" aria-hidden />
           <span>
-            Claude Code kuruluyor… İlk seferde indirme birkaç dakika sürebilir.
-            Uygulamayı kapatmanız gerekmez.
-          </span>
+            {" "}{t("Claude Code kuruluyor… İlk seferde indirme birkaç dakika sürebilir. Uygulamayı kapatmanız gerekmez.")}{" "}</span>
         </div>
       ) : null}
 
       {claudeStatus && !claudeStatus.installed && claudeStatus.phase === "error" ? (
         <div className="claude-banner error">
-          <span>Claude Code kurulamadı. Ayrıntı: {claudeStatus.logPath || "install.log"}</span>
+          <span>{t("Claude Code kurulamadı. Ayrıntı:")}{" "}{claudeStatus.logPath || "install.log"}</span>
           <button
             className="secondary-btn"
             type="button"

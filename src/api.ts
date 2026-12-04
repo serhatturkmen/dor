@@ -27,8 +27,10 @@ import type {
   UsageSnapshot,
 } from "./types";
 import type { SessionActivity } from "./sync";
+import { t } from "./i18n";
 
-export const APP_VERSION = "1.0.2";
+
+export const APP_VERSION = "1.0.3";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -151,7 +153,7 @@ export const api = {
   },
 
   resolveClaude: async (settings: Settings): Promise<string> => {
-    if (!IS_TAURI) return "/demo/claude (tarayıcı önizlemesi)";
+    if (!IS_TAURI) return t("/demo/claude (tarayıcı önizlemesi)");
     return invoke<string>("resolve_claude", { settings });
   },
 
@@ -242,7 +244,7 @@ export const api = {
   ): Promise<TerminalResult> => {
     if (!IS_TAURI) {
       await new Promise((resolve) => window.setTimeout(resolve, 260));
-      return { output: `demo$ ${command.trim()}\n(komut tarayıcı önizlemesinde çalıştırılmadı)\n`, code: 0 };
+      return { output: t("demo$ {0}\n(komut tarayıcı önizlemesinde çalıştırılmadı)\n", { 0: command.trim() }), code: 0 };
     }
     return invoke<TerminalResult>("terminal_run", { sessionId, cwd, command, settings });
   },
@@ -256,7 +258,7 @@ export const api = {
   /** Metni sağlayıcının seslendirme modeliyle MP3'e çevirir. */
   speakText: async (settings: Settings, text: string): Promise<SpeechClip> => {
     if (!IS_TAURI) {
-      throw new Error("Seslendirme yalnızca masaüstü uygulamasında kullanılabilir.");
+      throw new Error(t("Seslendirme yalnızca masaüstü uygulamasında kullanılabilir."));
     }
     return invoke<SpeechClip>("speak_text", { settings, text });
   },
@@ -264,7 +266,7 @@ export const api = {
   /** Seslendirilen sesi seçilen dosyaya yazar. */
   saveAudio: async (path: string, dataBase64: string): Promise<void> => {
     if (!IS_TAURI) {
-      throw new Error("Ses dosyası yalnızca masaüstü uygulamasında kaydedilebilir.");
+      throw new Error(t("Ses dosyası yalnızca masaüstü uygulamasında kaydedilebilir."));
     }
     return invoke<void>("save_audio", { path, dataBase64 });
   },
@@ -293,7 +295,7 @@ export const api = {
   updateGitPull: async (settings: Settings): Promise<string> => {
     if (!IS_TAURI) {
       await new Promise((resolve) => window.setTimeout(resolve, 700));
-      return "Demo: depo güncellendi sayılır (a1b2c3d → d4e5f6a).";
+      return t("Demo: depo güncellendi sayılır (a1b2c3d → d4e5f6a).");
     }
     return invoke<string>("update_git_pull", { settings });
   },
@@ -301,7 +303,7 @@ export const api = {
   updateBuildInstall: async (settings: Settings): Promise<string> => {
     if (!IS_TAURI) {
       await new Promise((resolve) => window.setTimeout(resolve, 1400));
-      return "Demo: derleme ve kurulum tamamlandı sayılır.";
+      return t("Demo: derleme ve kurulum tamamlandı sayılır.");
     }
     return invoke<string>("update_build_install", { settings });
   },
@@ -309,7 +311,7 @@ export const api = {
   updateApply: async (settings: Settings): Promise<string> => {
     if (!IS_TAURI) {
       await new Promise((resolve) => window.setTimeout(resolve, 1600));
-      return "Demo: paket indirildi, imza ve SHA-256 doğrulandı, kuruldu sayılır.";
+      return t("Demo: paket indirildi, imza ve SHA-256 doğrulandı, kuruldu sayılır.");
     }
     return invoke<string>("update_apply", { settings });
   },
@@ -379,12 +381,12 @@ function demoCheck(settings: Settings): UpdateCheck {
   };
 
   if (settings.updateMode === "off") {
-    return { ...base, error: "Güncelleme kaynağı kapalı (Ayarlar → Güncelleme)" };
+    return { ...base, error: t("Güncelleme kaynağı kapalı (Ayarlar → Güncelleme)") };
   }
 
   const gitBase = {
     repo: true,
-    dir: settings.updateGitDir || "/home/sturkmen/Masaüstü/projects/dor",
+    dir: settings.updateGitDir || t("/home/sturkmen/Masaüstü/projects/dor"),
     remote: "serhatturkmen/dor",
     branch: settings.updateGitBranch || "master",
     commit: "a1b2c3d",
@@ -403,8 +405,8 @@ function demoCheck(settings: Settings): UpdateCheck {
       ...base,
       notes:
         settings.updateMode === "release"
-          ? "Uygulama güncel (demo)"
-          : "Depo güncel (demo)",
+          ? t("Uygulama güncel (demo)")
+          : t("Depo güncel (demo)"),
       ...(settings.updateMode === "git" ? { git: gitBase } : {}),
     };
   }
@@ -414,7 +416,7 @@ function demoCheck(settings: Settings): UpdateCheck {
       ...base,
       latestVersion: "1.1.0",
       available: true,
-      notes: "Sürüm 1.1.0 (demo)\n\nYeni sürüm notları burada görünür.",
+      notes: t("Sürüm 1.1.0 (demo)\n\nYeni sürüm notları burada görünür."),
     };
   }
 
@@ -422,7 +424,7 @@ function demoCheck(settings: Settings): UpdateCheck {
     ...base,
     latestVersion: "1.1.0",
     available: true,
-    notes: "origin/master dalında 3 yeni commit var (demo) · son: Demo commit",
+    notes: t("origin/master dalında 3 yeni commit var (demo) · son: Demo commit"),
     git: {
       ...gitBase,
       behind: 3,
@@ -499,10 +501,10 @@ export function fmtDate(date: Date): string {
 export function fmtRelative(ts: number): string {
   if (!ts) return "—";
   const delta = Math.max(0, now() - ts);
-  if (delta < 45) return "şimdi";
-  if (delta < 3600) return `${Math.floor(delta / 60)} dk önce`;
-  if (delta < 86400) return `${Math.floor(delta / 3600)} sa önce`;
-  if (delta < 86400 * 7) return `${Math.floor(delta / 86400)} gün önce`;
+  if (delta < 45) return t("şimdi");
+  if (delta < 3600) return t("{0} dk önce", { 0: Math.floor(delta / 60) });
+  if (delta < 86400) return t("{0} sa önce", { 0: Math.floor(delta / 3600) });
+  if (delta < 86400 * 7) return t("{0} gün önce", { 0: Math.floor(delta / 86400) });
   return new Date(ts * 1000).toLocaleDateString("tr-TR");
 }
 

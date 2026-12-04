@@ -12,6 +12,8 @@ import {
   IconPlus,
   IconRefresh,
 } from "./Icons";
+import { t } from "../i18n";
+
 
 export type UpdatePhase = "idle" | "checking" | "ready" | "updating";
 
@@ -124,7 +126,7 @@ export function TopBar({
       <div className="topbar-right">
         <button className="new-btn" onClick={onNew}>
           <IconPlus size={15} />
-          <span>Yeni Oturum</span>
+          <span>{t("Yeni Oturum")}</span>
         </button>
 
         <div
@@ -135,20 +137,20 @@ export function TopBar({
                   isEvren
                     ? usage.quotaRemaining != null
                       ? usage.quotaLimit
-                        ? `Sağlayıcı kotası: ${fmtInt(usage.quotaRemaining)} / ${fmtInt(usage.quotaLimit)} token kaldı`
-                        : `Sağlayıcı kotası: ${fmtInt(usage.quotaRemaining)} token kaldı`
-                      : "Sağlayıcı kotası okunamadı"
+                        ? t("Sağlayıcı kotası: {0} / {1} token kaldı", { 0: fmtInt(usage.quotaRemaining), 1: fmtInt(usage.quotaLimit) })
+                        : t("Sağlayıcı kotası: {0} token kaldı", { 0: fmtInt(usage.quotaRemaining) })
+                      : t("Sağlayıcı kotası okunamadı")
                     : "",
-                  usage.quotaResetAt ? `Sıfırlanma: ${usage.quotaResetAt}` : "",
-                  usage.quotaError ? `Kota okunamadı: ${usage.quotaError}` : "",
-                  `Bugün (yerel): ${fmtInt(usage.todayTokens)} token`,
-                  `Girdi: ${fmtInt(usage.todayInput)} · Çıktı: ${fmtInt(usage.todayOutput)}`,
-                  `Günlük bütçe: ${fmtInt(usage.budget)} token`,
+                  usage.quotaResetAt ? t("Sıfırlanma: {0}", { 0: usage.quotaResetAt }) : "",
+                  usage.quotaError ? t("Kota okunamadı: {0}", { 0: usage.quotaError }) : "",
+                  t("Bugün (yerel): {0} token", { 0: fmtInt(usage.todayTokens) }),
+                  t("Girdi: {0} · Çıktı: {1}", { 0: fmtInt(usage.todayInput), 1: fmtInt(usage.todayOutput) }),
+                  t("Günlük bütçe: {0} token", { 0: fmtInt(usage.budget) }),
                   usage.commandText ? `Komut: ${usage.commandText}` : "",
                 ]
                   .filter(Boolean)
                   .join("\n")
-              : "Kullanım bilgisi yükleniyor"
+              : t("Kullanım bilgisi yükleniyor")
           }
         >
           <UsageRing percent={percent} />
@@ -163,9 +165,9 @@ export function TopBar({
               ? isEvren
                 ? hasQuota
                   ? usage.quotaLimit
-                    ? `${fmtTokens(usage.quotaRemaining!)} kaldı · ${fmtTokens(usage.quotaLimit)}`
-                    : `${fmtTokens(usage.quotaRemaining!)} token kaldı`
-                  : "kota okunamadı"
+                    ? t("{0} kaldı · {1}", { 0: fmtTokens(usage.quotaRemaining!), 1: fmtTokens(usage.quotaLimit) })
+                    : t("{0} token kaldı", { 0: fmtTokens(usage.quotaRemaining!) })
+                  : t("kota okunamadı")
                 : `${fmtTokens(usage.todayTokens)} / ${fmtTokens(usage.budget)}`
               : "token"}
           </span>
@@ -173,13 +175,13 @@ export function TopBar({
 
         <div
           className="chip outputs-chip"
-          title={usage ? `Bugün ${fmtInt(usage.todayOutputs)} yanıt üretildi` : "Çıktı sayısı"}
+          title={usage ? t("Bugün {0} yanıt üretildi", { 0: fmtInt(usage.todayOutputs) }) : t("Çıktı sayısı")}
         >
           <div className="chip-text">
-            <span className="chip-title">ÇIKTI</span>
+            <span className="chip-title">{t("ÇIKTI")}</span>
             <span className="chip-value">{usage ? fmtInt(usage.totalOutputs) : "—"}</span>
           </div>
-          <span className="chip-sub">{usage ? `bugün ${fmtInt(usage.todayOutputs)}` : "yanıt"}</span>
+          <span className="chip-sub">{usage ? t("bugün {0}", { 0: fmtInt(usage.todayOutputs) }) : t("yanıt")}</span>
         </div>
 
         <button
@@ -188,14 +190,14 @@ export function TopBar({
           disabled={updatePhase === "checking" || updatePhase === "updating"}
           title={
             updatePhase === "checking"
-              ? "Güncelleme sunucusu kontrol ediliyor…"
+              ? t("Güncelleme sunucusu kontrol ediliyor…")
               : updatePhase === "updating"
                 ? updatePercent != null
-                  ? `İndiriliyor… %${Math.round(updatePercent)}`
-                  : "Güncelleniyor…"
+                  ? t("İndiriliyor… %{0}", { 0: Math.round(updatePercent) })
+                  : t("Güncelleniyor…")
                 : updatePhase === "ready"
-                  ? "Yeni sürüm hazır — indir ve kur"
-                  : "Güncellemeyi kontrol et"
+                  ? t("Yeni sürüm hazır — indir ve kur")
+                  : t("Güncellemeyi kontrol et")
           }
         >
           {updatePhase === "updating" && updatePercent != null ? (
@@ -207,18 +209,18 @@ export function TopBar({
           )}
         </button>
 
-        <button className="icon-btn" onClick={onSettings} title="Ayarlar">
+        <button className="icon-btn" onClick={onSettings} title={t("Ayarlar")}>
           <IconGear size={18} />
         </button>
 
         <div className="win-controls">
-          <button className="win-btn" onClick={control(() => win?.minimize())} title="Küçült">
+          <button className="win-btn" onClick={control(() => win?.minimize())} title={t("Küçült")}>
             <IconMinimize />
           </button>
-          <button className="win-btn" onClick={control(() => win?.toggleMaximize())} title="Büyüt">
+          <button className="win-btn" onClick={control(() => win?.toggleMaximize())} title={t("Büyüt")}>
             <IconMaximize />
           </button>
-          <button className="win-btn close" onClick={control(() => win?.close())} title="Kapat">
+          <button className="win-btn close" onClick={control(() => win?.close())} title={t("Kapat")}>
             <IconClose size={14} />
           </button>
         </div>

@@ -4,6 +4,8 @@ import { fmtRelative, shorten } from "../api";
 import type { DiscoveredSession, Settings } from "../types";
 import { Modal } from "./Modal";
 import { IconCheck } from "./Icons";
+import { t } from "../i18n";
+
 
 interface ImportDialogProps {
   settings: Settings;
@@ -40,22 +42,21 @@ export function ImportDialog({
 
   return (
     <Modal
-      title="Mevcut oturumları içe aktar"
-      subtitle={`${available.length} oturum bulundu · ${existingIds.size} tanesi zaten panoda`}
+      title={t("Mevcut oturumları içe aktar")}
+      subtitle={t("{0} oturum bulundu · {1} tanesi zaten panoda", { 0: available.length, 1: existingIds.size })}
       onClose={onClose}
       width={700}
       height={600}
       footer={
         <>
           <button className="ghost-btn lg" onClick={onClose}>
-            Vazgeç
-          </button>
+            {" "}{t("Vazgeç")}{" "}</button>
           <button
             className="primary-btn"
             disabled={selected.size === 0}
             onClick={() => onImport(available.filter((item) => selected.has(item.id)))}
           >
-            {selected.size > 0 ? `${selected.size} oturumu ekle` : "Seçim yap"}
+            {selected.size > 0 ? `${selected.size} oturumu ekle` : t("Seçim yap")}
           </button>
         </>
       }
@@ -63,12 +64,12 @@ export function ImportDialog({
       {loading ? (
         <div className="chat-placeholder">
           <div className="spinner" />
-          <span>Claude oturumları taranıyor…</span>
+          <span>{t("Claude oturumları taranıyor…")}</span>
         </div>
       ) : available.length === 0 ? (
         <div className="chat-placeholder">
-          <div className="empty-title">İçe aktarılacak oturum yok</div>
-          <div className="empty-sub">Tüm yerel Claude Code oturumları zaten panoda görünüyor.</div>
+          <div className="empty-title">{t("İçe aktarılacak oturum yok")}</div>
+          <div className="empty-sub">{t("Tüm yerel Claude Code oturumları zaten panoda görünüyor.")}</div>
         </div>
       ) : (
         <div className="import-list">
@@ -79,7 +80,7 @@ export function ImportDialog({
                 setSelected(allSelected ? new Set() : new Set(available.map((item) => item.id)))
               }
             >
-              {allSelected ? "Seçimi temizle" : "Tümünü seç"}
+              {allSelected ? t("Seçimi temizle") : t("Tümünü seç")}
             </button>
           </div>
           {available.map((item) => (
@@ -92,7 +93,7 @@ export function ImportDialog({
               <span className="import-text">
                 <span className="import-title">{shorten(item.title, 90)}</span>
                 <span className="import-sub" title={item.cwd}>
-                  {shorten(item.cwd, 62)} · {item.outputs} çıktı · {fmtRelative(item.lastActivity)}
+                  {shorten(item.cwd, 62)} · {item.outputs} {" "}{t("çıktı ·")}{" "}{fmtRelative(item.lastActivity)}
                 </span>
               </span>
               {item.model ? <span className="import-model">{item.model}</span> : null}

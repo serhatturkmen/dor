@@ -10,6 +10,8 @@ import {
   IconPlus,
   IconTrash,
 } from "./Icons";
+import { t } from "../i18n";
+
 
 interface PageBarProps {
   pages: BoardPage[];
@@ -98,7 +100,7 @@ export function PageBar({
           className="pager-arrow"
           onClick={() => go(-1)}
           disabled={index <= 0}
-          title="Önceki sayfa"
+          title={t("Önceki sayfa")}
         >
           <IconChevron size={13} className="flip" />
         </button>
@@ -126,12 +128,12 @@ export function PageBar({
                   setDraft(page.name);
                   setRenaming(true);
                 }}
-                title={`${page.name} · ${page.kind === "company" ? "şirket portalı" : `${counts[page.id] ?? 0} kart`}`}
+                title={`${page.name} · ${page.kind === "company" ? t("şirket portalı") : `${counts[page.id] ?? 0} kart`}`}
               >
                 <span className="pager-dot" />
                 <span className="pager-num">{position + 1}</span>
                 <span className="pager-name">{page.name}</span>
-                {page.kind === "company" ? <span className="pager-company">ŞP</span> : null}
+                {page.kind === "company" ? <span className="pager-company">{t("ŞP")}</span> : null}
                 {counts[page.id] ? <span className="pager-count">{counts[page.id]}</span> : null}
               </button>
             ))}
@@ -142,14 +144,14 @@ export function PageBar({
           className="pager-arrow"
           onClick={() => go(1)}
           disabled={index >= pages.length - 1}
-          title="Sonraki sayfa"
+          title={t("Sonraki sayfa")}
         >
           <IconChevron size={13} />
         </button>
 
         <span className="pager-sep" />
 
-        <button className="pager-icon" onClick={onAdd} title="Yeni sayfa">
+        <button className="pager-icon" onClick={onAdd} title={t("Yeni sayfa")}>
           <IconPlus size={14} />
         </button>
 
@@ -157,7 +159,7 @@ export function PageBar({
           <button
             className={`pager-icon ${menuOpen ? "open" : ""}`}
             onClick={() => setMenuOpen((value) => !value)}
-            title="Sayfa menüsü"
+            title={t("Sayfa menüsü")}
           >
             <IconMore size={15} />
           </button>
@@ -168,8 +170,7 @@ export function PageBar({
               <div className="pager-menu" onPointerDown={(event) => event.stopPropagation()}>
                 <button className="menu-item" onClick={startRename}>
                   <IconPencil size={13} />
-                  Sayfayı yeniden adlandır
-                </button>
+                  {" "}{t("Sayfayı yeniden adlandır")}{" "}</button>
                 {current?.kind === "company" || current?.kind === "release" ? null : (
                   <>
                     <button
@@ -180,8 +181,7 @@ export function PageBar({
                       }}
                     >
                       <IconPlus size={13} />
-                      Bu sayfada yeni oturum
-                    </button>
+                      {" "}{t("Bu sayfada yeni oturum")}{" "}</button>
                     <button
                       className="menu-item"
                       onClick={() => {
@@ -190,13 +190,12 @@ export function PageBar({
                       }}
                     >
                       <IconGrid size={13} />
-                      Kartları hizala
-                    </button>
+                      {" "}{t("Kartları hizala")}{" "}</button>
                   </>
                 )}
 
                 <div className="menu-sep" />
-                <div className="menu-label">SAYFA TEMASI</div>
+                <div className="menu-label">{t("SAYFA TEMASI")}</div>
                 <div className="theme-grid">
                   {PAGE_THEMES.map((item) => (
                     <button
@@ -204,7 +203,7 @@ export function PageBar({
                       className={`theme-chip theme-${item.id} ${
                         current?.theme === item.id ? "active" : ""
                       }`}
-                      title={item.label}
+                      title={t(item.label)}
                       onClick={() => {
                         if (current) onTheme(current.id, item.id);
                         setMenuOpen(false);
@@ -226,8 +225,7 @@ export function PageBar({
                       }}
                     >
                       <IconTrash size={13} />
-                      Sayfayı sil
-                    </button>
+                      {" "}{t("Sayfayı sil")}{" "}</button>
                   </>
                 )}
               </div>
@@ -240,7 +238,7 @@ export function PageBar({
         <div className="pagebar-meta">
           <span className="pagebar-dot theme-dot" data-theme={current.theme} />
           <span className="pagebar-name">{current.name}</span>
-          <span className="pagebar-count">{counts[current.id] ?? 0} kart</span>
+          <span className="pagebar-count">{counts[current.id] ?? 0} {" "}{t("kart")}</span>
         </div>
       ) : null}
     </div>

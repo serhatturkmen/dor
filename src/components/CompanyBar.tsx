@@ -4,6 +4,8 @@ import { fmtInt } from "../api";
 import type { CompanyRun, CompanyStage } from "../types";
 import { STAGE_LABEL, STAGE_ORDER, STAGE_ROLE } from "../company";
 import { IconRefresh, IconSpark, IconStop, IconTrash } from "./Icons";
+import { t } from "../i18n";
+
 
 interface CompanyBarProps {
   run: CompanyRun | null;
@@ -64,20 +66,18 @@ export function CompanyBar({
         className="ghost-btn"
         onClick={toggleRecreate}
         disabled={preparing}
-        title="Portalı yeni bir fikirle baştan oluştur"
+        title={t("Portalı yeni bir fikirle baştan oluştur")}
       >
         <IconRefresh size={13} />
-        Yeniden oluştur
-      </button>
+        {" "}{t("Yeniden oluştur")}{" "}</button>
       {confirmDelete ? (
         <button
           className="danger-btn company-delete-btn"
           onClick={onDelete}
-          title="Portal silinecek; çalışma klasöründeki dosyalar korunur"
+          title={t("Portal silinecek; çalışma klasöründeki dosyalar korunur")}
         >
           <IconTrash size={13} />
-          Silinsin mi?
-        </button>
+          {" "}{t("Silinsin mi?")}{" "}</button>
       ) : (
         <button
           className="ghost-btn company-delete-btn"
@@ -86,11 +86,10 @@ export function CompanyBar({
             setRecreateOpen(false);
           }}
           disabled={preparing}
-          title="Portalı ve ekip kartlarını panodan kaldır"
+          title={t("Portalı ve ekip kartlarını panodan kaldır")}
         >
           <IconTrash size={13} />
-          Sil
-        </button>
+          {" "}{t("Sil")}{" "}</button>
       )}
     </>
   );
@@ -99,7 +98,7 @@ export function CompanyBar({
     <div className="company-recreate">
       <textarea
         className="company-recreate-input"
-        placeholder="Yeni uygulama fikrini yaz…  (Enter ile baştan oluştur · Shift+Enter yeni satır)"
+        placeholder={t("Yeni uygulama fikrini yaz…  (Enter ile baştan oluştur · Shift+Enter yeni satır)")}
         value={draft}
         autoFocus
         rows={1}
@@ -120,10 +119,10 @@ export function CompanyBar({
         className="primary-btn company-recreate-btn"
         onClick={submitRecreate}
         disabled={!canRecreate}
-        title="Fikri yazıp portalı yeniden oluştur (Enter)"
+        title={t("Fikri yazıp portalı yeniden oluştur (Enter)")}
       >
         <IconRefresh size={13} />
-        {preparing ? "Hazırlanıyor…" : "Baştan oluştur"}
+        {preparing ? t("Hazırlanıyor…") : t("Baştan oluştur")}
       </button>
       <button
         className="ghost-btn"
@@ -132,8 +131,7 @@ export function CompanyBar({
           setDraft("");
         }}
       >
-        Vazgeç
-      </button>
+        {" "}{t("Vazgeç")}{" "}</button>
     </div>
   ) : null;
 
@@ -143,11 +141,9 @@ export function CompanyBar({
         <div className="company-bar-left">
           <span className="company-badge">
             <IconSpark size={13} />
-            ŞİRKET PORTALI
-          </span>
+            {" "}{t("ŞİRKET PORTALI")}{" "}</span>
           <span className="company-message">
-            Henüz bir proje yok. Aşağıdaki kutuya uygulama fikrini yaz ve ekibi başlat.
-          </span>
+            {" "}{t("Henüz bir proje yok. Aşağıdaki kutuya uygulama fikrini yaz ve ekibi başlat.")}{" "}</span>
         </div>
         <div className="company-bar-right">{controls}</div>
         {recreateForm}
@@ -173,8 +169,7 @@ export function CompanyBar({
       <div className="company-bar-left">
         <span className="company-badge">
           <IconSpark size={13} />
-          ŞİRKET PORTALI
-        </span>
+          {" "}{t("ŞİRKET PORTALI")}{" "}</span>
         <div className="company-stages">
           {STAGE_ORDER.map((stage, index) => {
             let state: "done" | "active" | "todo" | "error";
@@ -185,9 +180,9 @@ export function CompanyBar({
             else if (index === active) state = "active";
             else state = "todo";
             return (
-              <span key={stage} className={`company-stage ${state}`} title={STAGE_LABEL[stage]}>
+              <span key={stage} className={`company-stage ${state}`} title={t(STAGE_LABEL[stage])}>
                 <span className="company-stage-dot" />
-                {STAGE_LABEL[stage]}
+                {t(STAGE_LABEL[stage])}
               </span>
             );
           })}
@@ -196,30 +191,28 @@ export function CompanyBar({
 
       <div className="company-bar-right">
         <span className="company-message" title={run.message}>
-          {showTask ? `Görev ${Math.min(run.taskIndex + 1, total)}/${total}` : ""}
+          {showTask ? t("Görev {0}/{1}", { 0: Math.min(run.taskIndex + 1, total), 1: total }) : ""}
           {showTask && run.taskTitle ? ` · ${run.taskTitle}` : ""}
           {run.message ? ` · ${run.message}` : ""}
         </span>
         {run.status === "running" && total > 0 ? (
           <span className="company-iter">
-            tur {run.iteration}/{run.maxIterations}
+            {" "}{t("tur")}{" "}{run.iteration}/{run.maxIterations}
           </span>
         ) : null}
         {tokenTotal > 0 ? (
           <span
             className="company-iter"
-            title={`giriş ${fmtInt(run.tokens?.input ?? 0)} · önbellek ${fmtInt(
+            title={t("giriş {0} · önbellek {1} · çıkış {2}", { 0: fmtInt(run.tokens?.input ?? 0), 1: fmtInt(
               (run.tokens?.cacheRead ?? 0) + (run.tokens?.cacheCreation ?? 0),
-            )} · çıkış ${fmtInt(run.tokens?.output ?? 0)}`}
+            ), 2: fmtInt(run.tokens?.output ?? 0) })}
           >
-            {fmtInt(tokenTotal)} token
-          </span>
+            {fmtInt(tokenTotal)} {" "}{t("token")}{" "}</span>
         ) : null}
         {run.status === "running" || run.status === "paused" ? (
-          <button className="stop-btn" onClick={onStop} title="Otomatik çalışmayı durdur">
+          <button className="stop-btn" onClick={onStop} title={t("Otomatik çalışmayı durdur")}>
             <IconStop size={13} />
-            Durdur
-          </button>
+            {" "}{t("Durdur")}{" "}</button>
         ) : null}
         {resumable ? (
           <button
@@ -227,15 +220,14 @@ export function CompanyBar({
             onClick={onResume}
             title={
               failed
-                ? "Hata alan ajanı kaldığı yerden sürdür"
-                : "Duraklatılan çalışmayı sürdür"
+                ? t("Hata alan ajanı kaldığı yerden sürdür")
+                : t("Duraklatılan çalışmayı sürdür")
             }
           >
-            Sürdür
-          </button>
+            {" "}{t("Sürdür")}{" "}</button>
         ) : null}
-        {done ? <span className="company-done">✓ deploya hazır</span> : null}
-        {failed ? <span className="company-failed">hata</span> : null}
+        {done ? <span className="company-done">{t("✓ deploya hazır")}</span> : null}
+        {failed ? <span className="company-failed">{t("hata")}</span> : null}
         {controls}
       </div>
 

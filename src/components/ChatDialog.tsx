@@ -19,6 +19,8 @@ import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { SlashMenu } from "./SlashMenu";
 import { applySlash, matchSlash, type SlashMatch } from "../slash";
+import { t } from "../i18n";
+
 
 interface ChatItem {
   role: "user" | "assistant" | "system" | "error" | "tool";
@@ -195,7 +197,7 @@ export function ChatDialog({
         audio.onended = () => stopAudio();
         audio.onerror = () => {
           stopAudio();
-          setSpeechError("Ses oynatılamadı; dosyayı indirip deneyebilirsin.");
+          setSpeechError(t("Ses oynatılamadı; dosyayı indirip deneyebilirsin."));
         };
         await audio.play();
         if (seq !== speechSeq.current) return;
@@ -219,7 +221,7 @@ export function ChatDialog({
         const clip = await clipFor(text);
         const path = await save({
           defaultPath: speechFileName(session.name, index),
-          filters: [{ name: "Ses", extensions: ["mp3"] }],
+          filters: [{ name: t("Ses"), extensions: ["mp3"] }],
         });
         if (!path) return;
         await api.saveAudio(path, clip.audio);
@@ -383,7 +385,7 @@ export function ChatDialog({
         }
         case "retrying":
           setIsRunning(true);
-          setStatusNote(event.text || "Model dolu; yeniden deneniyor…");
+          setStatusNote(event.text || t("Model dolu; yeniden deneniyor…"));
           break;
         case "result":
           setIsRunning(false);
@@ -391,7 +393,7 @@ export function ChatDialog({
           if (event.isError) {
             setItems((prev) => {
               const last = prev[prev.length - 1];
-              const text = event.text || "Claude hata döndürdü.";
+              const text = event.text || t("Claude hata döndürdü.");
               // Aynı metin hem asistan hem hata olarak gelirse tekrar balon açma.
               if (last && last.role === "assistant" && last.text.trim() === text.trim()) {
                 return [...prev.slice(0, -1), { role: "error", text }];
@@ -417,7 +419,7 @@ export function ChatDialog({
         }
         case "error":
           setIsRunning(false);
-          setItems((prev) => [...prev, { role: "error", text: event.text || "Bilinmeyen hata" }]);
+          setItems((prev) => [...prev, { role: "error", text: event.text || t("Bilinmeyen hata") }]);
           scrollToBottom(true);
           break;
         case "stderr":
@@ -426,7 +428,7 @@ export function ChatDialog({
         case "exit":
           setIsRunning(false);
           if (event.code && event.code !== 0) {
-            setStatusNote(`Claude süreci kapandı (kod ${event.code})`);
+            setStatusNote(t("Claude süreci kapandı (kod {0})", { 0: event.code }));
           }
           break;
         default:
@@ -515,12 +517,12 @@ export function ChatDialog({
   };
 
   const statusLabel = isRunning
-    ? "ÇALIŞIYOR"
+    ? t("ÇALIŞIYOR")
     : session.status === "error"
-      ? "HATA"
+      ? t("HATA")
       : session.status === "done"
-        ? "TAMAM"
-        : "HAZIR";
+        ? t("TAMAM")
+        : t("HAZIR");
   const statusClass = isRunning ? "running" : session.status;
 
   return (
@@ -532,8 +534,8 @@ export function ChatDialog({
             <div className="chat-head-text">
               <div className="chat-title">{session.name}</div>
               <div className="chat-sub" title={session.cwd}>
-                {shorten(session.cwd || "—", 64)} · {session.model || effectiveModel || "varsayılan model"} ·{" "}
-                {session.locked ? "şirket portalı" : session.permissionMode}
+                {shorten(session.cwd || "—", 64)} · {session.model || effectiveModel || t("varsayılan model")} ·{" "}
+                {session.locked ? t("şirket portalı") : session.permissionMode}
               </div>
             </div>
           </div>
@@ -542,21 +544,20 @@ export function ChatDialog({
             {isRunning ? (
               <button className="stop-btn" onClick={onStop}>
                 <IconStop size={13} />
-                Durdur
-              </button>
+                {" "}{t("Durdur")}{" "}</button>
             ) : null}
-            <button className="icon-btn" onClick={onOpenTerminal} title="Terminalde sürdür">
+            <button className="icon-btn" onClick={onOpenTerminal} title={t("Terminalde sürdür")}>
               <IconTerminal />
             </button>
-            <button className="icon-btn" onClick={() => loadHistory(true)} title="Geçmişi yenile">
+            <button className="icon-btn" onClick={() => loadHistory(true)} title={t("Geçmişi yenile")}>
               <IconRefresh />
             </button>
             {session.locked || !canDelete ? null : (
-              <button className="icon-btn danger" onClick={onDelete} title="Oturumu sil">
+              <button className="icon-btn danger" onClick={onDelete} title={t("Oturumu sil")}>
                 <IconTrash />
               </button>
             )}
-            <button className="icon-btn" onClick={onClose} title="Kapat">
+            <button className="icon-btn" onClick={onClose} title={t("Kapat")}>
               <IconClose />
             </button>
           </div>
@@ -573,26 +574,25 @@ export function ChatDialog({
           {loading ? (
             <div className="chat-placeholder">
               <div className="spinner" />
-              <span>Geçmiş yükleniyor…</span>
+              <span>{t("Geçmiş yükleniyor…")}</span>
             </div>
           ) : items.length === 0 ? (
             <div className="chat-placeholder">
               <div className="empty-glyph">◆</div>
-              <div className="empty-title">Bu oturumda henüz mesaj yok</div>
+              <div className="empty-title">{t("Bu oturumda henüz mesaj yok")}</div>
               <div className="empty-sub">
-                Aşağıya ilk mesajını yaz; Claude <code>{shorten(session.cwd, 40)}</code> klasöründe çalışmaya başlasın.
-              </div>
+                {" "}{t("Aşağıya ilk mesajını yaz; Claude")}{" "}<code>{shorten(session.cwd, 40)}</code> {" "}{t("klasöründe çalışmaya başlasın.")}{" "}</div>
             </div>
           ) : (
             items.map((item, index) =>
               item.role === "tool" ? (
                 <div className="tool-row" key={index}>
                   <span className="tool-glyph">⚙</span>
-                  <span className="tool-name">{item.name || "Araç"}</span>
+                  <span className="tool-name">{item.name || t("Araç")}</span>
                   {item.text ? <code className="tool-detail">{item.text}</code> : null}
                   {item.result ? (
                     <details className="tool-result">
-                      <summary>çıktı</summary>
+                      <summary>{t("çıktı")}</summary>
                       <pre>
                         <code>{item.result}</code>
                       </pre>
@@ -602,7 +602,7 @@ export function ChatDialog({
               ) : (
               <div className={`bubble-row ${item.role}`} key={index}>
                 <div className={`bubble ${item.role}`}>
-                  <div className="bubble-role">{ROLE_LABEL[item.role] || item.role.toUpperCase()}</div>
+                  <div className="bubble-role">{ROLE_LABEL[item.role] ? t(ROLE_LABEL[item.role]) : item.role.toUpperCase()}</div>
                   <RichText text={item.text} />
                   {item.role !== "error" ? (
                     <div className="bubble-actions">
@@ -617,8 +617,8 @@ export function ChatDialog({
                         onClick={() => void playSpeech(index)}
                         title={
                           speakables[index]
-                            ? "Bu mesajı sesli dinle"
-                            : "Seslendirilecek metin yok (yalnızca kod bloğu)"
+                            ? t("Bu mesajı sesli dinle")
+                            : t("Seslendirilecek metin yok (yalnızca kod bloğu)")
                         }
                       >
                         {speech?.index === index && speech.status === "loading" ? (
@@ -628,16 +628,16 @@ export function ChatDialog({
                         ) : (
                           <IconVolume size={13} />
                         )}
-                        {speech?.index === index && speech.status === "playing" ? "Durdur" : "Dinle"}
+                        {speech?.index === index && speech.status === "playing" ? t("Durdur") : t("Dinle")}
                       </button>
                       <button
                         className="bubble-action"
                         disabled={!speakables[index] || busyDownload !== null}
                         onClick={() => void downloadSpeech(index)}
-                        title="Seslendirilen sesi MP3 olarak indir"
+                        title={t("Seslendirilen sesi MP3 olarak indir")}
                       >
                         <IconDownload size={13} />
-                        {busyDownload === index ? "İndiriliyor…" : "İndir"}
+                        {busyDownload === index ? t("İndiriliyor…") : t("İndir")}
                       </button>
                     </div>
                   ) : null}
@@ -650,8 +650,7 @@ export function ChatDialog({
             <div className="bubble-row assistant">
               <div className="typing">
                 <span className="typing-dot" />
-                Claude çalışıyor
-              </div>
+                {" "}{t("Claude çalışıyor")}{" "}</div>
             </div>
           ) : null}
         </div>
@@ -675,7 +674,7 @@ export function ChatDialog({
             <textarea
               ref={textareaRef}
               className="composer-input"
-              placeholder="Mesaj yaz…  (Enter gönder · Shift+Enter yeni satır)"
+              placeholder={t("Mesaj yaz…  (Enter gönder · Shift+Enter yeni satır)")}
               value={draft}
               onChange={grow}
               onKeyDown={handleKey}
@@ -685,7 +684,7 @@ export function ChatDialog({
               className="send-btn"
               disabled={!draft.trim()}
               onClick={() => sendText(draft)}
-              title="Gönder (Enter)"
+              title={t("Gönder (Enter)")}
             >
               <IconSend />
             </button>
@@ -694,8 +693,8 @@ export function ChatDialog({
             {speechError ||
               statusNote ||
               (isRunning
-                ? "Claude çalışıyor… yazdığın mesaj sıraya alınır · kesmek için Durdur"
-                : "Hazır · Enter ile gönder")}
+                ? t("Claude çalışıyor… yazdığın mesaj sıraya alınır · kesmek için Durdur")
+                : t("Hazır · Enter ile gönder"))}
           </div>
         </footer>
       </div>

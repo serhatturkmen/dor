@@ -6,6 +6,8 @@ import { resolveProviderMode, type ProviderMode } from "../provider";
 import type { Settings, SpeechCatalog } from "../types";
 import { Modal } from "./Modal";
 import { IconFolder, IconSpark } from "./Icons";
+import { LANGUAGES, isLanguage, setLanguage, t, type Language } from "../i18n";
+
 
 interface SettingsDialogProps {
   settings: Settings;
@@ -78,6 +80,12 @@ function withCurrent(options: string[], current: string): string[] {
 }
 
 export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProps) {
+  // Dil seçimi hemen uygulanır; vazgeçilirse açılıştaki dile dönülür.
+  const originalLanguage = isLanguage(settings.language) ? settings.language : "tr";
+  const cancel = () => {
+    setLanguage(originalLanguage);
+    onClose();
+  };
   // Eski kayıtlarda `providerMode` yoktur; ortam değişkenlerinden çıkarılır.
   const initialMode = resolveProviderMode(settings);
   const [draft, setDraft] = useState<Settings>({
@@ -183,7 +191,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     if (showEnvSecrets) {
       const parsed = parseEnv(envText);
       if (!parsed) {
-        setEnvError("Geçersiz JSON — düzeltmeden kaydedilemez.");
+        setEnvError(t("Geçersiz JSON — düzeltmeden kaydedilemez."));
         return;
       }
       onSave({ ...draft, providerMode, envExtra: parsed });
@@ -212,8 +220,8 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
         const target = result.target ? ` · ${result.target}` : "";
         setUpdateNote(
           result.available
-            ? `Yeni sürüm hazır: ${result.currentVersion} → ${result.latestVersion}${target}.${sha}\n\n${result.notes}`
-            : `Uygulama güncel (sürüm ${result.currentVersion}).`,
+            ? t("Yeni sürüm hazır: {0} → {1}{2}.{3}\n\n{4}", { 0: result.currentVersion, 1: result.latestVersion, 2: target, 3: sha, 4: result.notes })
+            : t("Uygulama güncel (sürüm {0}).", { 0: result.currentVersion }),
         );
       } else {
         const note = await api.updateApply(draft);
@@ -230,7 +238,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
   };
 
   const pickFolder = async () => {
-    const label = "Varsayılan çalışma klasörü";
+    const label = t("Varsayılan çalışma klasörü");
     if (!IS_TAURI) {
       const typed = window.prompt(label, draft.defaultCwd || "/home/");
       if (typed) patch("defaultCwd", typed);
@@ -251,16 +259,16 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
 
   const testClaude = async () => {
     setClaudeProbe((prev) => ({ ...prev, busy: true, error: "" }));
-    setProbe("sınanıyor…");
+    setProbe(t("sınanıyor…"));
     try {
       const installed = await api.claudeInstalled(draft);
       if (!installed) {
-        setProbe("Claude Code bulunamadı.");
+        setProbe(t("Claude Code bulunamadı."));
         setClaudeProbe({
           installed: false,
           path: "",
           version: "",
-          error: "Claude Code bulunamadı.",
+          error: t("Claude Code bulunamadı."),
           busy: false,
         });
         return;
@@ -285,13 +293,13 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
   /** Claude Code eksikse sessiz kurulumu elle tetikler. */
   const installClaude = async () => {
     setInstalling(true);
-    setProbe("kuruluyor… ilk seferde birkaç dakika sürebilir.");
+    setProbe(t("kuruluyor… ilk seferde birkaç dakika sürebilir."));
     try {
       const message = await api.ensureClaude(draft);
       setProbe(message);
       await testClaude();
     } catch (err) {
-      const message = `kurulamadı: ${String(err)}`;
+      const message = t("kurulamadı: {0}", { 0: String(err) });
       setProbe(message);
       setClaudeProbe((prev) => ({ ...prev, error: message }));
     } finally {
@@ -307,7 +315,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
       const result = await api.providerModels({ ...draft, providerMode });
       setModelOptions(result.models);
       if (result.error) setModelsError(result.error);
-      else if (result.models.length === 0) setModelsError("Sağlayıcı model listesi döndürmedi.");
+      else if (result.models.length === 0) setModelsError(t("Sağlayıcı model listesi döndürmedi."));
     } catch (err) {
       setModelsError(String(err));
     } finally {
@@ -374,26 +382,24 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
       label: voice.label,
     }));
     if (draft.speechVoice && !list.some((voice) => voice.value === draft.speechVoice)) {
-      list.unshift({ value: draft.speechVoice, label: `${draft.speechVoice} (kayıtlı)` });
+      list.unshift({ value: draft.speechVoice, label: t("{0} (kayıtlı)", { 0: draft.speechVoice }) });
     }
     return list;
   })();
 
   return (
     <Modal
-      title="Ayarlar"
+      title={t("Ayarlar")}
       subtitle="Uygulama, sağlayıcı ve kullanım tercihleri"
-      onClose={onClose}
+      onClose={cancel}
       width={780}
       height={700}
       footer={
         <>
-          <button className="ghost-btn lg" onClick={onClose}>
-            Vazgeç
-          </button>
+          <button className="ghost-btn lg" onClick={cancel}>
+            {" "}{t("Vazgeç")}{" "}</button>
           <button className="primary-btn" onClick={submit}>
-            Kaydet
-          </button>
+            {" "}{t("Kaydet")}{" "}</button>
         </>
       }
     >
@@ -405,7 +411,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               className={`settings-tab ${tab === item.id ? "active" : ""}`}
               onClick={() => setTab(item.id)}
             >
-              {item.label}
+              {t(item.label)}
             </button>
           ))}
         </nav>
@@ -417,13 +423,13 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                 <h4>Claude Code</h4>
                 <div className="claude-status">
                   <div className="claude-status-row">
-                    <span className="claude-status-label">Durum</span>
+                    <span className="claude-status-label">{t("Durum")}</span>
                     {claudeProbe.busy ? (
-                      <span className="claude-status-muted">sınanıyor…</span>
+                      <span className="claude-status-muted">{t("sınanıyor…")}</span>
                     ) : claudeProbe.installed ? (
-                      <span className="claude-status-ok">Kurulu</span>
+                      <span className="claude-status-ok">{t("Kurulu")}</span>
                     ) : (
-                      <span className="claude-status-missing">Bulunamadı</span>
+                      <span className="claude-status-missing">{t("Bulunamadı")}</span>
                     )}
                   </div>
                   {claudeProbe.path ? (
@@ -448,7 +454,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     type="button"
                     disabled={claudeProbe.busy || installing}
                   >
-                    {claudeProbe.busy ? "Sınanıyor…" : "Sına"}
+                    {claudeProbe.busy ? t("Sınanıyor…") : t("Sına")}
                   </button>
                   <button
                     className="secondary-btn"
@@ -456,14 +462,13 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     type="button"
                     disabled={installing}
                   >
-                    {installing ? "Kuruluyor…" : "Kur / Onar"}
+                    {installing ? t("Kuruluyor…") : t("Kur / Onar")}
                   </button>
                 </div>
                 <span className="field-hint">
-                  Claude Code otomatik bulunur; eksikse “Kur / Onar” ile sessizce kurulur.
-                </span>
+                  {" "}{t("Claude Code otomatik bulunur; eksikse “Kur / Onar” ile sessizce kurulur.")}{" "}</span>
                 <label className="field">
-                  <span className="field-label">Transkript klasörü</span>
+                  <span className="field-label">{t("Transkript klasörü")}</span>
                   <input
                     className="input mono"
                     value={draft.projectsDir}
@@ -474,25 +479,45 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               </section>
 
               <section className="settings-section">
-                <h4>Görünüm</h4>
+                <h4>{t("Görünüm")}</h4>
                 <label className="field">
-                  <span className="field-label">Varsayılan çalışma klasörü</span>
+                  <span className="field-label">{t("Varsayılan çalışma klasörü")}</span>
                   <div className="input-row">
                     <input
                       className="input mono"
                       value={draft.defaultCwd}
                       onChange={(event) => patch("defaultCwd", event.target.value)}
-                      placeholder="Ev dizini"
+                      placeholder={t("Ev dizini")}
                     />
                     <button className="secondary-btn" onClick={pickFolder} type="button">
                       <IconFolder size={14} />
-                      Seç
-                    </button>
+                      {" "}{t("Seç")}{" "}</button>
                   </div>
+                </label>
+                <label className="field">
+                  <span className="field-label">{t("Dil")}</span>
+                  <select
+                    className="input"
+                    value={draft.language || "tr"}
+                    onChange={(event) => {
+                      const language = event.target.value as Language;
+                      setLanguage(language);
+                      patch("language", language);
+                    }}
+                  >
+                    {LANGUAGES.map((language) => (
+                      <option key={language.id} value={language.id}>
+                        {language.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="field-hint">
+                    {t("Arayüz dili hemen uygulanır. Kaydetmeden kapatırsanız önceki dil geri gelir.")}
+                  </span>
                 </label>
                 <div className="field-row">
                   <label className="field">
-                    <span className="field-label">Izgara aralığı (px)</span>
+                    <span className="field-label">{t("Izgara aralığı (px)")}</span>
                     <input
                       className="input"
                       type="number"
@@ -503,27 +528,25 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       onChange={(event) => patch("snap", Number(event.target.value))}
                     />
                     <span className="field-hint">
-                      Kartlar sürüklenirken ve boyutlandırılırken bu adıma hizalanır; tuvaldeki
-                      noktalar da aynı aralıkta çizilir. 0 = serbest.
-                    </span>
+                      {" "}{t("Kartlar sürüklenirken ve boyutlandırılırken bu adıma hizalanır; tuvaldeki noktalar da aynı aralıkta çizilir. 0 = serbest.")}{" "}</span>
                   </label>
                   <label className="field">
-                    <span className="field-label">Tema</span>
+                    <span className="field-label">{t("Tema")}</span>
                     <select
                       className="input"
                       value={draft.theme}
                       onChange={(event) => patch("theme", event.target.value as Settings["theme"])}
                     >
-                      <option value="dark">Koyu</option>
-                      <option value="light">Açık</option>
-                      <option value="system">Sistem</option>
+                      <option value="dark">{t("Koyu")}</option>
+                      <option value="light">{t("Açık")}</option>
+                      <option value="system">{t("Sistem")}</option>
                     </select>
                   </label>
                 </div>
                 <div className="switch-row">
                   <div>
-                    <div className="switch-title">Noktalı ızgara</div>
-                    <div className="switch-sub">Tuvalde hizalama noktalarını göster</div>
+                    <div className="switch-title">{t("Noktalı ızgara")}</div>
+                    <div className="switch-sub">{t("Tuvalde hizalama noktalarını göster")}</div>
                   </div>
                   <input
                     type="checkbox"
@@ -534,8 +557,8 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                 </div>
                 <div className="switch-row">
                   <div>
-                    <div className="switch-title">Animasyonlar</div>
-                    <div className="switch-sub">Kart ve pencere geçişlerinde yumuşak efektler</div>
+                    <div className="switch-title">{t("Animasyonlar")}</div>
+                    <div className="switch-sub">{t("Kart ve pencere geçişlerinde yumuşak efektler")}</div>
                   </div>
                   <input
                     type="checkbox"
@@ -547,10 +570,10 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               </section>
 
               <section className="settings-section">
-                <h4>Seslendirme</h4>
+                <h4>{t("Seslendirme")}</h4>
                 <div className="field-row">
                   <label className="field">
-                    <span className="field-label">Model</span>
+                    <span className="field-label">{t("Model")}</span>
                     {speechModelChoices.length > 0 ? (
                       <select
                         className="input"
@@ -568,12 +591,12 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                         className="input mono"
                         value={draft.speechModel}
                         onChange={(event) => patch("speechModel", event.target.value)}
-                        placeholder="voxcpm2"
+                        placeholder={t("voxcpm2")}
                       />
                     )}
                   </label>
                   <label className="field">
-                    <span className="field-label">Konuşmacı sesi</span>
+                    <span className="field-label">{t("Konuşmacı sesi")}</span>
                     {voiceChoices.length > 0 ? (
                       <select
                         className="input"
@@ -589,8 +612,8 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     ) : (
                       <div className="speech-unsupported">
                         {speechBusy
-                          ? "Sağlayıcı taranıyor…"
-                          : "Sağlayıcınız konuşmacı seçimini desteklememektedir."}
+                          ? t("Sağlayıcı taranıyor…")
+                          : t("Sağlayıcınız konuşmacı seçimini desteklememektedir.")}
                       </div>
                     )}
                   </label>
@@ -602,19 +625,18 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     type="button"
                     disabled={speechBusy || !hasProvider}
                   >
-                    {speechBusy ? "Taranıyor…" : "Sesleri yenile"}
+                    {speechBusy ? t("Taranıyor…") : "Sesleri yenile"}
                   </button>
                   {speechCatalog?.supported ? (
                     <span className="field-hint">
-                      {speechCatalog.voices.length} konuşmacı bulundu.
-                    </span>
+                      {speechCatalog.voices.length} {" "}{t("konuşmacı bulundu.")}{" "}</span>
                   ) : null}
                 </div>
                 {speechError ? <span className="field-hint error">{speechError}</span> : null}
                 <span className="field-hint">
                   {hasProvider
-                    ? "Model ve konuşmacı listesi sağlayıcıdan okunur. Sohbetteki “Dinle” ve “İndir” düğmeleri metni bu sesle okur."
-                    : "Ses listesi için Sağlayıcı sekmesinde API adresi ve anahtarını girin."}
+                    ? t("Model ve konuşmacı listesi sağlayıcıdan okunur. Sohbetteki “Dinle” ve “İndir” düğmeleri metni bu sesle okur.")
+                    : t("Ses listesi için Sağlayıcı sekmesinde API adresi ve anahtarını girin.")}
                 </span>
               </section>
             </>
@@ -623,24 +645,22 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
           {tab === "provider" ? (
             <>
               <section className="settings-section">
-                <h4>Sağlayıcı</h4>
+                <h4>{t("Sağlayıcı")}</h4>
                 <div className="field">
-                  <span className="field-label">Hazır ayar</span>
+                  <span className="field-label">{t("Hazır ayar")}</span>
                   <div className="input-row provider-presets">
                     <button
                       className={`secondary-btn ${providerMode === "login" ? "active" : ""}`}
                       type="button"
                       onClick={() => applyPreset("login")}
                     >
-                      Claude oturumu (claude /login)
-                    </button>
+                      {" "}{t("Claude oturumu (claude /login)")}{" "}</button>
                     <button
                       className={`secondary-btn ${providerMode === "anthropic" ? "active" : ""}`}
                       type="button"
                       onClick={() => applyPreset("anthropic")}
                     >
-                      Anthropic API anahtarı
-                    </button>
+                      {" "}{t("Anthropic API anahtarı")}{" "}</button>
                     <button
                       className={`secondary-btn ${providerMode === "custom" ? "active" : ""}`}
                       type="button"
@@ -650,54 +670,46 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     </button>
                   </div>
                   <span className="field-hint">
-                    <strong>Claude oturumu</strong> terminalde <code>claude</code> çalıştırıp{" "}
-                    <code>/login</code> yaptıysanız idealdir: hiçbir belirteç gerekmez.{" "}
-                    <strong>Anthropic API anahtarı</strong> resmî uç noktayı kullanır.{" "}
-                    <strong>Custom LLM API</strong> OpenAI uyumlu üçüncü taraf bir sunucu içindir;
-                    adres ve modeller boş bırakılır, siz doldurursunuz. Hazır ayar yalnızca
-                    alanları temizler; “Kaydet”e basmadan etkinleşmez.
-                  </span>
+                    <strong>{t("Claude oturumu")}</strong> {" "}{t("terminalde")}{" "}<code>claude</code> {" "}{t("çalıştırıp")}{" "}
+                    <code>/login</code> {" "}{t("yaptıysanız idealdir: hiçbir belirteç gerekmez.")}{" "}
+                    <strong>{t("Anthropic API anahtarı")}</strong> {" "}{t("resmî uç noktayı kullanır.")}{" "}
+                    <strong>Custom LLM API</strong> {" "}{t("OpenAI uyumlu üçüncü taraf bir sunucu içindir; adres ve modeller boş bırakılır, siz doldurursunuz. Hazır ayar yalnızca alanları temizler; “Kaydet”e basmadan etkinleşmez.")}{" "}</span>
                 </div>
 
                 {providerMode === "login" ? (
                   <div className="provider-info">
                     <div className="provider-info-title">
                       <IconSpark size={13} />
-                      Claude oturumu kullanılıyor
-                    </div>
+                      {" "}{t("Claude oturumu kullanılıyor")}{" "}</div>
                     <p>
-                      Claude Code, terminalde <code>claude</code> çalıştırıp <code>/login</code>{" "}
-                      yaptığınız oturumu kullanır. Ek API adresi, anahtar veya model tanımlamanız
-                      gerekmez. Başka bir sağlayıcıya geçmek için yukarıdaki hazır ayarlardan birini
-                      seçin.
-                    </p>
+                      {" "}{t("Claude Code, terminalde")}{" "}<code>claude</code> {" "}{t("çalıştırıp")}{" "}<code>/login</code>{" "}
+                      {" "}{t("yaptığınız oturumu kullanır. Ek API adresi, anahtar veya model tanımlamanız gerekmez. Başka bir sağlayıcıya geçmek için yukarıdaki hazır ayarlardan birini seçin.")}{" "}</p>
                   </div>
                 ) : (
                   <>
                     <label className="field">
-                      <span className="field-label">API adresi (ANTHROPIC_BASE_URL)</span>
+                      <span className="field-label">{t("API adresi (ANTHROPIC_BASE_URL)")}</span>
                       <input
                         className="input mono"
                         value={baseValue}
                         onChange={(event) => setEnv(ENV.baseUrl, event.target.value)}
                         placeholder={
                           providerMode === "anthropic"
-                            ? "Boş = https://api.anthropic.com"
-                            : "https://… — sağlayıcı taban adresi"
+                            ? t("Boş = https://api.anthropic.com")
+                            : t("https://… — sağlayıcı taban adresi")
                         }
                       />
                     </label>
                     <label className="field">
                       <span className="field-label">
-                        Kimlik doğrulama belirteci (ANTHROPIC_AUTH_TOKEN)
-                      </span>
+                        {" "}{t("Kimlik doğrulama belirteci (ANTHROPIC_AUTH_TOKEN)")}{" "}</span>
                       <div className="input-row">
                         <input
                           className="input mono"
                           type={showToken ? "text" : "password"}
                           value={tokenValue}
                           onChange={(event) => setEnv(ENV.token, event.target.value)}
-                          placeholder="sk-… / sağlayıcı belirteci"
+                          placeholder={t("sk-… / sağlayıcı belirteci")}
                           autoComplete="off"
                           spellCheck={false}
                         />
@@ -706,13 +718,11 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                           type="button"
                           onClick={() => setShowToken((value) => !value)}
                         >
-                          {showToken ? "Gizle" : "Göster"}
+                          {showToken ? t("Gizle") : t("Göster")}
                         </button>
                       </div>
                       <span className="field-hint">
-                        Belirteç yalnızca Claude Code sürecine aktarılır; state.json içinde düz
-                        metin olarak saklanır (dosya izni 600).
-                      </span>
+                        {" "}{t("Belirteç yalnızca Claude Code sürecine aktarılır; state.json içinde düz metin olarak saklanır (dosya izni 600).")}{" "}</span>
                     </label>
                   </>
                 )}
@@ -721,7 +731,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               {providerMode !== "login" ? (
                 <>
                   <section className="settings-section">
-                    <h4>Modeller</h4>
+                    <h4>{t("Modeller")}</h4>
                     <div className="input-row">
                       <button
                         className="secondary-btn"
@@ -732,7 +742,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                         {modelsBusy ? "Getiriliyor…" : "Modelleri getir"}
                       </button>
                       {modelOptions.length > 0 ? (
-                        <span className="field-hint">{modelOptions.length} model bulundu.</span>
+                        <span className="field-hint">{modelOptions.length} {" "}{t("model bulundu.")}</span>
                       ) : null}
                     </div>
                     {modelsError ? <span className="field-hint error">{modelsError}</span> : null}
@@ -742,7 +752,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       return (
                         <label className="field" key={field.key}>
                           <span className="field-label">
-                            {field.label} <span className="mono field-env">({field.key})</span>
+                            {t(field.label)} <span className="mono field-env">({field.key})</span>
                           </span>
                           {choices.length > 0 ? (
                             <select
@@ -750,7 +760,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                               value={value}
                               onChange={(event) => setEnv(field.key, event.target.value)}
                             >
-                              <option value="">— seçin —</option>
+                              <option value="">{t("— seçin —")}</option>
                               {choices.map((model) => (
                                 <option key={model} value={model}>
                                   {model}
@@ -762,7 +772,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                               className="input mono"
                               value={value}
                               onChange={(event) => setEnv(field.key, event.target.value)}
-                              placeholder={field.placeholder}
+                              placeholder={t(field.placeholder)}
                             />
                           )}
                         </label>
@@ -770,10 +780,9 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     })}
                     <div className="switch-row">
                       <div>
-                        <div className="switch-title">Kart modelini yok say</div>
+                        <div className="switch-title">{t("Kart modelini yok say")}</div>
                         <div className="switch-sub">
-                          Açıksa oturumlardaki model adı geçilmez; ANTHROPIC_MODEL kullanılır
-                        </div>
+                          {" "}{t("Açıksa oturumlardaki model adı geçilmez; ANTHROPIC_MODEL kullanılır")}{" "}</div>
                       </div>
                       <input
                         type="checkbox"
@@ -783,16 +792,14 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       />
                     </div>
                     <span className="field-hint">
-                      Adres ve anahtar girildiğinde model listesi sağlayıcıdan otomatik çekilir.
-                      Boş bırakılan alan Claude Code'un kendi varsayılanını kullanır.
-                    </span>
+                      {" "}{t("Adres ve anahtar girildiğinde model listesi sağlayıcıdan otomatik çekilir. Boş bırakılan alan Claude Code'un kendi varsayılanını kullanır.")}{" "}</span>
                   </section>
 
                   <section className="settings-section">
-                    <h4>Gelişmiş</h4>
+                    <h4>{t("Gelişmiş")}</h4>
                     <div className="switch-row">
                       <div>
-                        <div className="switch-title">Gereksiz trafiği kapat</div>
+                        <div className="switch-title">{t("Gereksiz trafiği kapat")}</div>
                         <div className="switch-sub">CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1</div>
                       </div>
                       <input
@@ -806,13 +813,13 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     </div>
                     <label className="field">
                       <div className="field-label-row">
-                        <span className="field-label">Ek ortam değişkenleri (JSON)</span>
+                        <span className="field-label">{t("Ek ortam değişkenleri (JSON)")}</span>
                         <button
                           className="ghost-btn env-toggle"
                           type="button"
                           onClick={toggleEnvSecrets}
                         >
-                          {showEnvSecrets ? "Gizle" : "Göster"}
+                          {showEnvSecrets ? t("Gizle") : t("Göster")}
                         </button>
                       </div>
                       <textarea
@@ -825,15 +832,15 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                           const text = event.target.value;
                           setEnvText(text);
                           const parsed = parseEnv(text);
-                          setEnvError(parsed ? "" : "Geçersiz JSON — kaydetmeden düzelt.");
+                          setEnvError(parsed ? "" : t("Geçersiz JSON — kaydetmeden düzelt."));
                           if (parsed) setDraft((prev) => ({ ...prev, envExtra: parsed }));
                         }}
                       />
                       <span className={`field-hint ${envError ? "error" : ""}`}>
                         {envError ||
                           (showEnvSecrets
-                            ? 'Yukarıdaki alanların dışında kalan değişkenler. Örn. {"ANTHROPIC_API_KEY": "…"}'
-                            : "API anahtarı ve belirteç gibi gizli değerler maskelendi. Düzenlemek için “Göster”e basın.")}
+                            ? t("Yukarıdaki alanların dışında kalan değişkenler. Örn. {\"ANTHROPIC_API_KEY\": \"…\"}")
+                            : t("API anahtarı ve belirteç gibi gizli değerler maskelendi. Düzenlemek için “Göster”e basın."))}
                       </span>
                     </label>
                   </section>
@@ -845,18 +852,18 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
           {tab === "sessions" ? (
             <>
               <section className="settings-section">
-                <h4>Yeni oturum varsayılanları</h4>
+                <h4>{t("Yeni oturum varsayılanları")}</h4>
                 <label className="field">
-                  <span className="field-label">Model</span>
+                  <span className="field-label">{t("Model")}</span>
                   <input
                     className="input"
                     value={draft.defaultModel}
                     onChange={(event) => patch("defaultModel", event.target.value)}
-                    placeholder="Boş = Claude varsayılanı (örn. sonnet, opus)"
+                    placeholder={t("Boş = Claude varsayılanı (örn. sonnet, opus)")}
                   />
                 </label>
                 <label className="field">
-                  <span className="field-label">İzin modu</span>
+                  <span className="field-label">{t("İzin modu")}</span>
                   <select
                     className="input"
                     value={draft.defaultPermissionMode}
@@ -864,18 +871,17 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                   >
                     {PERMISSION_MODES.map((mode) => (
                       <option key={mode.value} value={mode.value}>
-                        {mode.label}
+                        {t(mode.label)}
                       </option>
                     ))}
                   </select>
                   <span className="field-hint">
-                    `bypassPermissions` tüm izin kontrollerini atlar; yalnızca güvendiğin klasörlerde kullan.
-                  </span>
+                    {" "}{t("`bypassPermissions` tüm izin kontrollerini atlar; yalnızca güvendiğin klasörlerde kullan.")}{" "}</span>
                 </label>
                 <div className="switch-row">
                   <div>
-                    <div className="switch-title">Otomatik içe aktarma</div>
-                    <div className="switch-sub">İlk açılışta en son Claude oturumlarını panoya ekle</div>
+                    <div className="switch-title">{t("Otomatik içe aktarma")}</div>
+                    <div className="switch-sub">{t("İlk açılışta en son Claude oturumlarını panoya ekle")}</div>
                   </div>
                   <input
                     type="checkbox"
@@ -886,11 +892,9 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                 </div>
                 <div className="switch-row">
                   <div>
-                    <div className="switch-title">Şirket portalında bağlam sıfırlama</div>
+                    <div className="switch-title">{t("Şirket portalında bağlam sıfırlama")}</div>
                     <div className="switch-sub">
-                      Her görev bitince ajan oturumu temiz bağlamla devam eder; bilgi
-                      docs/agents/ altındaki devir notlarında korunur
-                    </div>
+                      {" "}{t("Her görev bitince ajan oturumu temiz bağlamla devam eder; bilgi docs/agents/ altındaki devir notlarında korunur")}{" "}</div>
                   </div>
                   <input
                     type="checkbox"
@@ -906,25 +910,22 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
           {tab === "usage" ? (
             <>
               <section className="settings-section">
-                <h4>Kalan kullanım göstergesi</h4>
+                <h4>{t("Kalan kullanım göstergesi")}</h4>
                 <label className="field">
-                  <span className="field-label">Kaynak</span>
+                  <span className="field-label">{t("Kaynak")}</span>
                   <select
                     className="input"
                     value={draft.usageMode}
                     onChange={(event) => patch("usageMode", event.target.value as Settings["usageMode"])}
                   >
-                    <option value="local">Yerel token bütçesi (transkriptlerden)</option>
-                    <option value="command">Özel komut çıktısı</option>
+                    <option value="local">{t("Yerel token bütçesi (transkriptlerden)")}</option>
+                    <option value="command">{t("Özel komut çıktısı")}</option>
                   </select>
                   <span className="field-hint">
-                    Yerel mod, ~/.claude/projects altındaki transkriptlerdeki token kullanımını toplar.
-                    Sağlayıcı Custom LLM API ise kalan kota otomatik olarak <code>/v1/quota</code> ucundan
-                    okunur ve üst çubukta gerçek değer gösterilir.
-                  </span>
+                    {" "}{t("Yerel mod, ~/.claude/projects altındaki transkriptlerdeki token kullanımını toplar. Sağlayıcı Custom LLM API ise kalan kota otomatik olarak")}{" "}<code>/v1/quota</code> {" "}{t("ucundan okunur ve üst çubukta gerçek değer gösterilir.")}{" "}</span>
                 </label>
                 <label className="field">
-                  <span className="field-label">Günlük token bütçesi</span>
+                  <span className="field-label">{t("Günlük token bütçesi")}</span>
                   <input
                     className="input"
                     type="number"
@@ -934,21 +935,20 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     onChange={(event) => patch("dailyBudgetTokens", Number(event.target.value))}
                   />
                   <span className="field-hint">
-                    Şu an: {fmtInt(draft.dailyBudgetTokens)} token / gün
-                  </span>
+                    {" "}{t("Şu an:")}{" "}{fmtInt(draft.dailyBudgetTokens)} {" "}{t("token / gün")}{" "}</span>
                 </label>
                 <label className="field">
-                  <span className="field-label">Kullanım komutu (isteğe bağlı)</span>
+                  <span className="field-label">{t("Kullanım komutu (isteğe bağlı)")}</span>
                   <input
                     className="input mono"
                     value={draft.usageCommand}
                     onChange={(event) => patch("usageCommand", event.target.value)}
-                    placeholder="örn. claude usage --json"
+                    placeholder={t("örn. claude usage --json")}
                   />
-                  <span className="field-hint">Üst çubuktaki rozetin ipucunda gösterilir.</span>
+                  <span className="field-hint">{t("Üst çubuktaki rozetin ipucunda gösterilir.")}</span>
                 </label>
                 <label className="field">
-                  <span className="field-label">Yenileme aralığı (sn)</span>
+                  <span className="field-label">{t("Yenileme aralığı (sn)")}</span>
                   <input
                     className="input"
                     type="number"
@@ -965,9 +965,9 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
           {tab === "update" ? (
             <>
               <section className="settings-section">
-                <h4>Güncelleme kaynağı</h4>
+                <h4>{t("Güncelleme kaynağı")}</h4>
                 <label className="field">
-                  <span className="field-label">Yöntem</span>
+                  <span className="field-label">{t("Yöntem")}</span>
                   <select
                     className="input"
                     value={draft.updateMode}
@@ -975,19 +975,16 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       patch("updateMode", event.target.value as Settings["updateMode"])
                     }
                   >
-                    <option value="release">GitHub Releases — imzalı güncelleme (önerilen)</option>
-                    <option value="off">Kapalı</option>
+                    <option value="release">{t("GitHub Releases — imzalı güncelleme (önerilen)")}</option>
+                    <option value="off">{t("Kapalı")}</option>
                   </select>
                   <span className="field-hint">
-                    Uygulama, public GitHub Release deposundan güncelleme manifestini ve paketini
-                    indirir. GitHub token'ı istemciye hiçbir zaman verilmez; paketler Tauri dijital
-                    imzası ve SHA-256 ile doğrulanır.
-                  </span>
+                    {" "}{t("Uygulama, public GitHub Release deposundan güncelleme manifestini ve paketini indirir. GitHub token'ı istemciye hiçbir zaman verilmez; paketler Tauri dijital imzası ve SHA-256 ile doğrulanır.")}{" "}</span>
                 </label>
                 <div className="switch-row">
                   <div>
-                    <div className="switch-title">Açılışta kontrol et</div>
-                    <div className="switch-sub">Yeni sürüm varsa sağ üstteki butonda rozet göster</div>
+                    <div className="switch-title">{t("Açılışta kontrol et")}</div>
+                    <div className="switch-sub">{t("Yeni sürüm varsa sağ üstteki butonda rozet göster")}</div>
                   </div>
                   <input
                     type="checkbox"
@@ -999,21 +996,15 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               </section>
 
               <section className="settings-section">
-                <h4>Güncelleme kaynağı</h4>
+                <h4>{t("Güncelleme kaynağı")}</h4>
                 <p className="field-hint">
-                  Güncellemeler GitHub Releases'dan otomatik olarak alınır. Manifest adresi
-                  <code>tauri.conf.json</code> içinden okunur; ayarlarda bir şey girmenize gerek yok.
-                  İstemci GitHub'a doğrudan bağlanmaz ve token'ı görmez.
-                </p>
+                  {" "}{t("Güncellemeler GitHub Releases'dan otomatik olarak alınır. Manifest adresi")}{" "}<code>tauri.conf.json</code> {" "}{t("içinden okunur; ayarlarda bir şey girmenize gerek yok. İstemci GitHub'a doğrudan bağlanmaz ve token'ı görmez.")}{" "}</p>
               </section>
 
               <section className="settings-section">
-                <h4>Bakım</h4>
+                <h4>{t("Bakım")}</h4>
                 <p className="field-hint">
-                  “Güncellemeyi denetle” GitHub Releases'dan son sürüm manifestini sorgular;
-                  “İndir ve kur” paketi indirir, Tauri imzasını ve SHA-256 özetini doğrular,
-                  ardından kurar. Windows'ta NSIS/MSI, Linux'ta AppImage/deb güncellemesi kullanılır.
-                </p>
+                  {" "}{t("“Güncellemeyi denetle” GitHub Releases'dan son sürüm manifestini sorgular; “İndir ve kur” paketi indirir, Tauri imzasını ve SHA-256 özetini doğrular, ardından kurar. Windows'ta NSIS/MSI, Linux'ta AppImage/deb güncellemesi kullanılır.")}{" "}</p>
                 <div className="input-row">
                   <button
                     className="secondary-btn"
@@ -1021,7 +1012,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     disabled={updateBusy !== ""}
                     onClick={() => void runUpdateStep("check")}
                   >
-                    {updateBusy === "check" ? "Denetleniyor…" : "Güncellemeyi denetle"}
+                    {updateBusy === "check" ? "Denetleniyor…" : t("Güncellemeyi denetle")}
                   </button>
                   <button
                     className="primary-btn"
@@ -1029,7 +1020,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     disabled={updateBusy !== "" || draft.updateMode === "off"}
                     onClick={() => void runUpdateStep("apply")}
                   >
-                    {updateBusy === "apply" ? "Kuruluyor…" : "İndir ve kur"}
+                    {updateBusy === "apply" ? "Kuruluyor…" : t("İndir ve kur")}
                   </button>
                 </div>
                 {updateNote ? (
@@ -1044,8 +1035,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     type="button"
                     onClick={() => void api.restartApp()}
                   >
-                    Yeniden başlat
-                  </button>
+                    {" "}{t("Yeniden başlat")}{" "}</button>
                 ) : null}
               </section>
             </>
@@ -1055,30 +1045,27 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
             <section className="settings-section">
               <h4>Dot Orkestraci Robot</h4>
               <p className="about-text">
-                Claude Code oturumlarını taşınabilir kartlar halinde yöneten, sohbet geçmişini gösteren ve
-                yeni mesaj göndermeyi sağlayan Linux masaüstü uygulaması.
-              </p>
+                {" "}{t("Claude Code oturumlarını taşınabilir kartlar halinde yöneten, sohbet geçmişini gösteren ve yeni mesaj göndermeyi sağlayan Linux masaüstü uygulaması.")}{" "}</p>
               <div className="about-rows">
                 <div className="about-row">
-                  <span>Sürüm</span>
+                  <span>{t("Sürüm")}</span>
                   <span className="mono">{APP_VERSION}</span>
                 </div>
                 <div className="about-row">
-                  <span>Teknoloji</span>
+                  <span>{t("Teknoloji")}</span>
                   <span className="mono">Tauri 2 · React 19 · Rust</span>
                 </div>
                 <div className="about-row">
-                  <span>Durum dosyası</span>
+                  <span>{t("Durum dosyası")}</span>
                   <span className="mono">~\.config\dot-orkestraci\state.json</span>
                 </div>
                 <div className="about-row">
-                  <span>Claude transkriptleri</span>
+                  <span>{t("Claude transkriptleri")}</span>
                   <span className="mono">{draft.projectsDir || "~\.claude\projects"}</span>
                 </div>
               </div>
               <button className="secondary-btn" onClick={testClaude} type="button">
-                Claude kurulumunu sına
-              </button>
+                {" "}{t("Claude kurulumunu sına")}{" "}</button>
               {probe ? <div className="field-hint">{probe}</div> : null}
             </section>
           ) : null}

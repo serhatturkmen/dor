@@ -2,6 +2,8 @@ import { useState } from "react";
 
 import type { PermissionDecision, PermissionRequest, Session } from "../types";
 import { Modal } from "./Modal";
+import { t } from "../i18n";
+
 
 interface PermissionDialogProps {
   request: PermissionRequest;
@@ -39,30 +41,26 @@ export function PermissionDialog({ request, session, queued, onDecide }: Permiss
 
   return (
     <Modal
-      title="İzin gerekiyor"
-      subtitle={`${session?.name ?? "Oturum"} · ${request.tool}`}
-      onClose={() => onDecide("deny", reason.trim() || "Pencere kapatıldı")}
+      title={t("İzin gerekiyor")}
+      subtitle={`${session?.name ?? t("Oturum")} · ${request.tool}`}
+      onClose={() => onDecide("deny", reason.trim() || t("Pencere kapatıldı"))}
       width={620}
       footer={
         <>
           <button className="ghost-btn lg" onClick={() => onDecide("deny", reason.trim() || undefined)}>
-            Hayır
-          </button>
+            {" "}{t("Hayır")}{" "}</button>
           {request.suggestions.length > 0 ? (
             <button className="secondary-btn lg" onClick={() => onDecide("always")}>
-              Her zaman izin ver
-            </button>
+              {" "}{t("Her zaman izin ver")}{" "}</button>
           ) : null}
           <button className="primary-btn" onClick={() => onDecide("allow")}>
-            Evet
-          </button>
+            {" "}{t("Evet")}{" "}</button>
         </>
       }
     >
       <div className="permission-body">
         <p className="permission-text">
-          Claude <b>{request.tool}</b> aracını kullanmak istiyor. Devam etmesine izin veriyor musun?
-        </p>
+          Claude <b>{request.tool}</b> {" "}{t("aracını kullanmak istiyor. Devam etmesine izin veriyor musun?")}{" "}</p>
 
         {headline ? (
           <pre className="permission-code">
@@ -72,7 +70,7 @@ export function PermissionDialog({ request, session, queued, onDecide }: Permiss
 
         {detail && detail !== headline ? (
           <details className="permission-details">
-            <summary>Araç girdisini göster</summary>
+            <summary>{t("Araç girdisini göster")}</summary>
             <pre className="permission-code">
               <code>{detail}</code>
             </pre>
@@ -81,28 +79,26 @@ export function PermissionDialog({ request, session, queued, onDecide }: Permiss
 
         {request.blockedPath ? (
           <div className="permission-meta">
-            <span>Engellenen yol</span>
+            <span>{t("Engellenen yol")}</span>
             <span className="mono">{request.blockedPath}</span>
           </div>
         ) : null}
 
         <label className="permission-reason">
-          <span>Reddetme gerekçesi (isteğe bağlı)</span>
+          <span>{t("Reddetme gerekçesi (isteğe bağlı)")}</span>
           <input
             className="permission-input"
             value={reason}
-            placeholder="Örn. bu komutu çalıştırma, önce planı göster"
+            placeholder={t("Örn. bu komutu çalıştırma, önce planı göster")}
             onChange={(event) => setReason(event.target.value)}
           />
         </label>
 
         <div className="permission-hint">
-          “Evet” yalnızca bu çağrı için geçerlidir.
-          {request.suggestions.length > 0
-            ? " “Her zaman izin ver” benzer çağrıları bir daha sormaz."
+          {" "}{t("“Evet” yalnızca bu çağrı için geçerlidir.")}{" "}{request.suggestions.length > 0
+            ? t(" “Her zaman izin ver” benzer çağrıları bir daha sormaz.")
             : ""}{" "}
-          Pencereyi kapatmak reddetmek anlamına gelir.
-          {queued > 0 ? ` · ${queued} onay daha bekliyor` : ""}
+          {" "}{t("Pencereyi kapatmak reddetmek anlamına gelir.")}{" "}{queued > 0 ? ` · ${queued} onay daha bekliyor` : ""}
         </div>
       </div>
     </Modal>

@@ -5,6 +5,8 @@ import type {
   CompanyStage,
   Session,
 } from "./types";
+import { t, agentLanguageDirective } from "./i18n";
+
 
 /** Şirket portalındaki ekiplerin sabit sırası. */
 export const COMPANY_ROLE_ORDER: AgentRole[] = ["ceo", "po", "dev", "reviewer", "tester"];
@@ -191,7 +193,7 @@ export function taskTitle(task: string, index: number): string {
     .replace(/^\s*\d{1,3}[.)]\s*/, "")
     .replace(/[*_`]/g, "")
     .trim();
-  return clean.slice(0, 80) || `Görev ${index + 1}`;
+  return clean.slice(0, 80) || t("Görev {0}", { 0: index + 1 });
 }
 
 /** Yeni bir şirket çalışması oluşturur. `page`, çalışmanın portal sayfasıdır. */
@@ -279,7 +281,7 @@ export function nextCompanyState(
       };
     }
     // Israrla düzeltilemeyen görevde projeyi kilitleme: sıradaki göreve geç.
-    return nextTask(base, `Görev ${current + 1} düzeltilemedi; sıradaki göreve geçiliyor…`);
+    return nextTask(base, t("Görev {0} düzeltilemedi; sıradaki göreve geçiliyor…", { 0: current + 1 }));
   };
 
   /** Testi geçen görevden sonra sıradakine geçer; görev kalmadıysa finale gider. */
@@ -294,13 +296,13 @@ export function nextCompanyState(
         taskTitle: state.tasks[nextIndex]
           ? taskTitle(state.tasks[nextIndex], nextIndex)
           : "",
-        message: message || `Görev ${nextIndex + 1}/${state.taskTotal} ürün sahibinden alınıyor…`,
+        message: message || t("Görev {0}/{1} ürün sahibinden alınıyor…", { 0: nextIndex + 1, 1: state.taskTotal }),
       };
     }
     return {
       ...state,
       stage: "final",
-      message: "Tüm görevler tamamlandı; CEO final raporunu hazırlıyor…",
+      message: t("Tüm görevler tamamlandı; CEO final raporunu hazırlıyor…"),
     };
   };
 
@@ -311,14 +313,14 @@ export function nextCompanyState(
           ...base,
           stage: "done",
           status: "done",
-          message: "Proje deploya hazır. Final raporu docs/06-final.md içinde.",
+          message: t("Proje deploya hazır. Final raporu docs/06-final.md içinde."),
         };
       }
       if (verdict === "fail") {
         // Aşama korunur; "Sürdür" aynı ajanı yeniden çalıştırır.
-        return { ...base, status: "error", message: "CEO brifingi oluşturulamadı." };
+        return { ...base, status: "error", message: t("CEO brifingi oluşturulamadı.") };
       }
-      return { ...base, stage: "po", message: "Ürün sahibi projeyi keşfediyor ve planı çıkarıyor…" };
+      return { ...base, stage: "po", message: t("Ürün sahibi projeyi keşfediyor ve planı çıkarıyor…") };
 
     case "po": {
       if (verdict === "fail") {
@@ -328,8 +330,8 @@ export function nextCompanyState(
           status: "error",
           message:
             run.stage === "assign"
-              ? "Ürün sahibi sıradaki görevi atayamadı."
-              : "Ürün planı oluşturulamadı.",
+              ? t("Ürün sahibi sıradaki görevi atayamadı.")
+              : t("Ürün planı oluşturulamadı."),
         };
       }
       // Plan aşaması: görev listesi dosyadan okunmuş olarak gelir.
@@ -348,12 +350,12 @@ export function nextCompanyState(
                 taskIndex: 0,
                 iteration: 1,
                 taskTitle: taskTitle(single[0], 0),
-                message: "Görev listesi tek adıma indirildi; yazılım ekibine veriliyor…",
+                message: t("Görev listesi tek adıma indirildi; yazılım ekibine veriliyor…"),
               }
             : {
                 ...base,
                 status: "error",
-                message: "Ürün sahibi görev listesi üretemedi.",
+                message: t("Ürün sahibi görev listesi üretemedi."),
               };
         }
         return {
@@ -364,7 +366,7 @@ export function nextCompanyState(
           taskIndex: 0,
           iteration: 1,
           taskTitle: taskTitle(tasks[0], 0),
-          message: `${tasks.length} görev planlandı. Görev 1/${tasks.length} yazılım ekibine veriliyor…`,
+          message: t("{0} görev planlandı. Görev 1/{1} yazılım ekibine veriliyor…", { 0: tasks.length, 1: tasks.length }),
         };
       }
       // Atama aşaması: PO tek görevi netleştirdi, yazılım ekibi devralır.
@@ -373,36 +375,36 @@ export function nextCompanyState(
         stage: "dev",
         iteration: 1,
         message: title
-          ? `Görev ${current + 1}/${total} geliştiriliyor: ${title}`
-          : `Görev ${current + 1}/${total} geliştiriliyor…`,
+          ? t("Görev {0}/{1} geliştiriliyor: {2}", { 0: current + 1, 1: total, 2: title })
+          : t("Görev {0}/{1} geliştiriliyor…", { 0: current + 1, 1: total }),
       };
     }
 
     case "dev":
       if (verdict === "fail") {
-        return retry(`Görev ${current + 1} hata verdi; yazılım ekibi düzeltiyor…`);
+        return retry(t("Görev {0} hata verdi; yazılım ekibi düzeltiyor…", { 0: current + 1 }));
       }
       return {
         ...base,
         stage: "review",
-        message: `Görev ${current + 1}/${total} inceleniyor…`,
+        message: t("Görev {0}/{1} inceleniyor…", { 0: current + 1, 1: total }),
       };
 
     case "reviewer":
       if (verdict === "fix" || verdict === "fail") {
-        return retry(`İnceleme düzeltmesi yazılım ekibine gönderildi (görev ${current + 1})…`);
+        return retry(t("İnceleme düzeltmesi yazılım ekibine gönderildi (görev {0})…", { 0: current + 1 }));
       }
       return {
         ...base,
         stage: "test",
-        message: `Görev ${current + 1}/${total} test ediliyor…`,
+        message: t("Görev {0}/{1} test ediliyor…", { 0: current + 1, 1: total }),
       };
 
     case "tester":
       if (verdict === "fail") {
-        return retry(`Test hatası yazılım ekibine gönderildi (görev ${current + 1})…`);
+        return retry(t("Test hatası yazılım ekibine gönderildi (görev {0})…", { 0: current + 1 }));
       }
-      return nextTask(base, `Görev ${current + 1}/${total} tamamlandı ve commit'lendi.`);
+      return nextTask(base, t("Görev {0}/{1} tamamlandı ve commit'lendi.", { 0: current + 1, 1: total }));
 
     default:
       return base;
@@ -416,9 +418,11 @@ export function buildCompanyPrompt(role: AgentRole, run: CompanyRun): string {
   const total = run.taskTotal || run.tasks.length;
   const index = Math.min(run.taskIndex, Math.max(0, total - 1));
   const currentTask = run.tasks[index] || "";
-  const taskLabel = total > 0 ? `Görev ${index + 1}/${total}` : "Görev";
+  const taskLabel = total > 0 ? t("Görev {0}/{1}", { 0: index + 1, 1: total }) : t("Görev");
   const handoff = companyHandoffPath(role);
-  const common = `Çalışma klasörü: ${folder}
+  const common = `${agentLanguageDirective()}
+
+Çalışma klasörü: ${folder}
 Kullanıcıya soru sorma; makul varsayımlarla ilerle ve tamamen otomatik çalış.
 Yalnızca bu çalışma klasöründe işlem yap. Raporlarını docs/ altına yaz.
 Bu bir döngüdür: her turda yalnızca sana verilen tek göreve odaklan.
@@ -426,11 +430,7 @@ Kalıcı bilgi yalnızca docs/ altındaki dosyalardadır; sohbet geçmişine gü
 Tur başında varsa ${handoff} dosyasını oku; yoksa oluştur.
 Tur sonunda ${handoff} dosyasını ÜZERİNE yaz (altına ekleme, en fazla 100 satır): bu turda yapılanlar, alınan kararlar, çalıştırma/test komutları, bilinen tuzaklar ve sonraki ajana not.`;
 
-  const commitRule = `Değişiklikleri görev sonunda commit'le:
-\`\`\`bash
-git add -A && git commit -m "gorev-${index + 1}: <kısa açıklama>"
-\`\`\`
-Depo yoksa önce \`git init\` çalıştır.`;
+  const commitRule = t("Değişiklikleri görev sonunda commit'le:\n```bash\ngit add -A && git commit -m \"gorev-{0}: <kısa açıklama>\"\n```\nDepo yoksa önce `git init` çalıştır.", { 0: index + 1 });
 
   switch (role) {
     case "ceo":
@@ -483,7 +483,7 @@ ${common}
 
 Sıradaki görev (${taskLabel}):
 """
-${currentTask || "(görev metni bulunamadı; docs/02-tasks.md dosyasındaki sıradaki görevi kullan)"}
+${currentTask || t("(görev metni bulunamadı; docs/02-tasks.md dosyasındaki sıradaki görevi kullan)")}
 """
 
 Görev:
@@ -516,9 +516,7 @@ Görev:
     case "dev": {
       const feedback =
         run.iteration > 1
-          ? `\nÖnceki inceleme/test geri bildirimi (bu turda mutlaka gider):\n--- İnceleme ---\n${
-              run.reports.reviewer?.slice(-5_000) || "(kayıt yok)"
-            }\n--- Test ---\n${run.reports.tester?.slice(-5_000) || "(kayıt yok)"}\n`
+          ? t("\nÖnceki inceleme/test geri bildirimi (bu turda mutlaka gider):\n--- İnceleme ---\n{0}\n--- Test ---\n{1}\n", { 0: run.reports.reviewer?.slice(-5_000) || "(kayıt yok)", 1: run.reports.tester?.slice(-5_000) || "(kayıt yok)" })
           : "";
       return `${header}
 Sen Dot Orkestraci şirket portalının yazılım ekibisin.
@@ -532,7 +530,7 @@ ${common}
 ${feedback}
 Bu turdaki TEK görevin (${taskLabel}):
 """
-${currentTask || "(görev metni bulunamadı; docs/task-current.md dosyasını oku)"}
+${currentTask || t("(görev metni bulunamadı; docs/task-current.md dosyasını oku)")}
 """
 
 Kurallar:
@@ -558,7 +556,7 @@ ${common}
 
 İncelenecek görev (${taskLabel}):
 """
-${currentTask || "(görev metni bulunamadı; docs/task-current.md dosyasını oku)"}
+${currentTask || t("(görev metni bulunamadı; docs/task-current.md dosyasını oku)")}
 """
 
 Görev:
@@ -581,7 +579,7 @@ ${common}
 
 Test edilecek görev (${taskLabel}):
 """
-${currentTask || "(görev metni bulunamadı; docs/task-current.md dosyasını oku)"}
+${currentTask || t("(görev metni bulunamadı; docs/task-current.md dosyasını oku)")}
 """
 
 Görev:
@@ -619,7 +617,7 @@ export function appendCompanyRequest(idea: string, request: string): string {
 /** Yeni portal sayfası için fikirden kısa, benzersiz olmayan bir ad üretir. */
 export function portalPageName(idea: string): string {
   const clean = (idea || "").replace(/\s+/g, " ").trim();
-  return clean ? clean.slice(0, 32) : "Şirket Portalı";
+  return clean ? clean.slice(0, 32) : t("Şirket Portalı");
 }
 
 /** Yeni bir şirket ajan kartı üretir. */

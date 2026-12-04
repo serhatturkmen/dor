@@ -14,6 +14,8 @@ import {
   IconTerminal,
   IconTrash,
 } from "./Icons";
+import { t } from "../i18n";
+
 
 interface SessionCardProps {
   session: Session;
@@ -195,16 +197,16 @@ export function SessionCard({
   // bittiyse "ÇALIŞIYOR" denmez (sohbet penceresiyle aynı ölçüt).
   const statusLabel =
     session.status === "running"
-      ? "ÇALIŞIYOR"
+      ? t("ÇALIŞIYOR")
       : session.status === "error"
-        ? "HATA"
+        ? t("HATA")
         : session.status === "done"
-          ? "TAMAM"
-          : "BEKLEMEDE";
+          ? t("TAMAM")
+          : t("BEKLEMEDE");
 
   const statusClass = session.status;
 
-  const preview = session.lastPreview || "Sohbeti açmak için çift tıkla";
+  const preview = session.lastPreview || t("Sohbeti açmak için çift tıkla");
   const terminalTail = session.terminal
     ? (session.terminalLog || []).slice(-7).join("\n")
     : "";
@@ -255,8 +257,8 @@ export function SessionCard({
           )}
           <span className={`pill ${statusClass}`}>{statusLabel}</span>
           {session.locked ? (
-            <span className="card-lock" title="Şirket portalı kartı · sabit">
-              {session.agentRole ? session.agentRole.toUpperCase() : "SABİT"}
+            <span className="card-lock" title={t("Şirket portalı kartı · sabit")}>
+              {session.agentRole ? session.agentRole.toUpperCase() : t("SABİT")}
             </span>
           ) : (
             <>
@@ -266,7 +268,7 @@ export function SessionCard({
                   event.stopPropagation();
                   onDelete();
                 }}
-                title="Oturumu sil"
+                title={t("Oturumu sil")}
               >
                 <IconTrash size={14} />
               </button>
@@ -276,7 +278,7 @@ export function SessionCard({
                   event.stopPropagation();
                   setMenuOpen((value) => !value);
                 }}
-                title="Menü"
+                title={t("Menü")}
               >
                 <IconMore size={15} />
               </button>
@@ -291,7 +293,7 @@ export function SessionCard({
 
         {session.terminal ? (
           <pre className={`card-terminal ${terminalTail ? "" : "placeholder"}`}>
-            {terminalTail || "Komut çalıştırmak için çift tıkla"}
+            {terminalTail || t("Komut çalıştırmak için çift tıkla")}
           </pre>
         ) : (
           <div
@@ -304,9 +306,9 @@ export function SessionCard({
         )}
 
         <div className="card-foot">
-          <span className="card-meta">{session.model || "varsayılan model"}</span>
+          <span className="card-meta">{session.model || t("varsayılan model")}</span>
           <span className="card-meta">·</span>
-          <span className="card-meta">{fmtInt(session.outputs)} çıktı</span>
+          <span className="card-meta">{fmtInt(session.outputs)} {" "}{t("çıktı")}</span>
           <span className="card-foot-spacer" />
           <span className="card-meta">{fmtRelative(session.lastActivity)}</span>
           <button
@@ -316,13 +318,13 @@ export function SessionCard({
               onOpen();
             }}
           >
-            {session.terminal ? "Terminal" : session.locked ? "Sohbet" : "Aç"}
+            {session.terminal ? t("Terminal") : session.locked ? t("Sohbet") : t("Aç")}
           </button>
         </div>
       </div>
 
       {session.locked ? null : (
-      <div className="resize-grip" onPointerDown={startResize} title="Boyutlandır">
+      <div className="resize-grip" onPointerDown={startResize} title={t("Boyutlandır")}>
         <svg width="14" height="14" viewBox="0 0 14 14">
           <path d="M13 5 5 13M13 9.5 9.5 13" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
         </svg>
@@ -342,21 +344,21 @@ export function SessionCard({
             <div className="menu-icons">
               <button
                 className="menu-icon-btn"
-                title="Sohbeti aç"
+                title={t("Sohbeti aç")}
                 onClick={() => { setMenuOpen(false); onOpen(); }}
               >
                 <IconMessage size={16} />
               </button>
               <button
                 className="menu-icon-btn"
-                title="Yeniden adlandır"
+                title={t("Yeniden adlandır")}
                 onClick={() => { setMenuOpen(false); setEditing(true); }}
               >
                 <IconPencil size={16} />
               </button>
               <button
                 className="menu-icon-btn"
-                title="Klasörü aç"
+                title={t("Klasörü aç")}
                 onClick={() => {
                   setMenuOpen(false);
                   if (IS_TAURI) openPath(session.cwd).catch(() => undefined);
@@ -366,14 +368,14 @@ export function SessionCard({
               </button>
               <button
                 className="menu-icon-btn"
-                title="Terminalde sürdür"
+                title={t("Terminalde sürdür")}
                 onClick={() => { setMenuOpen(false); onOpenTerminal(); }}
               >
                 <IconTerminal size={16} />
               </button>
               <button
                 className="menu-icon-btn"
-                title="Kartı kopyala"
+                title={t("Kartı kopyala")}
                 onClick={() => { setMenuOpen(false); onDuplicate(); }}
               >
                 <IconCopy size={16} />
@@ -381,7 +383,7 @@ export function SessionCard({
             </div>
 
             <div className="menu-sep" />
-            <div className="menu-label">Boyut</div>
+            <div className="menu-label">{t("Boyut")}</div>
             <div className="menu-sizes">
               {SIZE_PRESETS.map((preset) => (
                 <button
@@ -392,7 +394,7 @@ export function SessionCard({
                     onResize(preset.w, preset.h);
                   }}
                 >
-                  {preset.label}
+                  {t(preset.label)}
                 </button>
               ))}
             </div>
@@ -405,8 +407,7 @@ export function SessionCard({
                   onClick={() => setMoveOpen((value) => !value)}
                 >
                   <IconPages size={13} />
-                  Sayfaya taşı
-                  <span className="menu-item-end">{moveOpen ? "▴" : "▾"}</span>
+                  {" "}{t("Sayfaya taşı")}{" "}<span className="menu-item-end">{moveOpen ? "▴" : "▾"}</span>
                 </button>
                 {moveOpen ? (
                   <div className="menu-pages">
@@ -437,12 +438,10 @@ export function SessionCard({
               </>
             ) : null}
             <button className="menu-item" onClick={() => { setMenuOpen(false); onRemove(); }}>
-              Panodan kaldır
-            </button>
+              {" "}{t("Panodan kaldır")}{" "}</button>
             <button className="menu-item danger" onClick={() => { setMenuOpen(false); onDelete(); }}>
               <IconTrash size={13} />
-              Oturumu tamamen sil…
-            </button>
+              {" "}{t("Oturumu tamamen sil…")}{" "}</button>
           </div>
         </>
       ) : null}
