@@ -696,19 +696,9 @@ fn install_deb(path: &Path) -> Result<String, String> {
     }
 }
 
-#[cfg(all(not(windows), not(target_os = "linux")))]
-fn install_deb(_path: &Path) -> Result<String, String> {
-    Err("Bu platformda paket kurulumu desteklenmiyor.".into())
-}
-
 #[cfg(windows)]
 fn install_bundle(path: &Path) -> Result<String, String> {
     schedule_windows_install(path)
-}
-
-#[cfg(not(windows))]
-fn install_bundle(path: &Path) -> Result<String, String> {
-    install_deb(path)
 }
 
 #[cfg(windows)]

@@ -505,7 +505,7 @@ fn run_native_install() -> Result<String, String> {
 #[cfg(not(windows))]
 fn run_native_install() -> Result<String, String> {
     // Kurulum ağdan indirme yaptığı için makul bir üst sınır koy.
-    let mut cmd = platform::shell_command("timeout 900 curl -fsSL https://claude.ai/install.sh | bash");
+    let cmd = platform::shell_command("timeout 900 curl -fsSL https://claude.ai/install.sh | bash");
     run_capture(cmd)
 }
 
@@ -1900,6 +1900,10 @@ pub fn run_terminal(
 }
 
 /// Süreci başlatır, kimliğini kaydeder ve çıktısını bekler.
+///
+/// Yalnızca Windows dalında kullanılır; Linux'ta `run_terminal` süreç grubu
+/// kurulumu için çocuk süreci kendisi başlatır.
+#[cfg(windows)]
 fn finish_terminal(terminals: &TerminalRuns, session_id: &str, mut cmd: Command) -> TerminalResult {
     let child = match cmd.spawn() {
         Ok(child) => child,
