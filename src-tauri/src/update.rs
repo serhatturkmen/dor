@@ -117,14 +117,14 @@ fn is_newer(latest: &str, current: &str) -> bool {
     false
 }
 
-/// Eski `manifest` ayarı dâhil her şeyi release moduna taşır.
+/// Eski `manifest` ve kaldırılan `git` ayarı dâhil her şeyi release moduna taşır.
 ///
-/// `git` yalnızca açıkça seçildiğinde korunur; `off` kapalı demektir.
+/// `off` kapalı demektir; diğer tüm değerler güvenli GitHub Releases akışına
+/// yönlenir. Geliştirici git modu arayüzden kaldırıldı.
 pub fn normalize_mode(raw: &str) -> String {
     let mode = raw.trim().to_ascii_lowercase();
     match mode.as_str() {
         "off" => "off".to_string(),
-        "git" => "git".to_string(),
         _ => "release".to_string(),
     }
 }
@@ -514,7 +514,7 @@ pub fn check(settings: &Settings) -> UpdateCheck {
 
     if mode != "git" {
         // Güvenli sunucu modu `commands::update_check` içinde Tauri updater
-        // eklentisiyle yürütülür. Buraya yalnızca git modu veya kapalı gelir.
+        // eklentisiyle yürütülür. Buraya yalnızca kapalı mod gelir.
         result.error =
             "Güvenli güncelleme için güncelleme sunucusu kullanılmalı (Ayarlar → Güncelleme)".into();
         return result;
@@ -996,7 +996,7 @@ mod tests {
         assert_eq!(normalize_mode("manifest"), "release");
         assert_eq!(normalize_mode(""), "release");
         assert_eq!(normalize_mode("release"), "release");
-        assert_eq!(normalize_mode("git"), "git");
+        assert_eq!(normalize_mode("git"), "release");
         assert_eq!(normalize_mode("off"), "off");
     }
 

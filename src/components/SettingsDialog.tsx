@@ -45,7 +45,7 @@ const SPEECH_VOICES: { id: string; label: string }[] = [
   { id: "kaan", label: "Kaan" },
 ];
 
-const EVREN_PRESET: Record<string, string> = {
+const CUSTOM_PRESET: Record<string, string> = {
   [ENV.baseUrl]: "https://evren-llmapi.ssyz.org.tr",
   [ENV.model]: "glm-5.3",
   [ENV.opus]: "glm-5.3",
@@ -65,8 +65,10 @@ const MODEL_FIELDS: { key: string; label: string; placeholder: string }[] = [
 
 export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProps) {
   // Eski demo kayıtlarında `speechVoice` bulunmayabilir; varsayılana düş.
+  // Geliştirici git modu kaldırıldı; eski kayıtlar güvenli moda taşınır.
   const [draft, setDraft] = useState<Settings>({
     ...settings,
+    updateMode: settings.updateMode === "git" ? "release" : settings.updateMode,
     speechVoice: settings.speechVoice || "deniz",
   });
   const [tab, setTab] = useState<Tab>("general");
@@ -76,7 +78,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
   const [envText, setEnvText] = useState(() => JSON.stringify(settings.envExtra || {}, null, 2));
   const [envError, setEnvError] = useState("");
   const [showToken, setShowToken] = useState(false);
-  const [updateBusy, setUpdateBusy] = useState<"" | "check" | "apply" | "pull" | "build">(
+  const [updateBusy, setUpdateBusy] = useState<"" | "check" | "apply">(
     "",
   );
   const [updateNote, setUpdateNote] = useState("");
@@ -101,13 +103,17 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     });
   };
 
-  const applyPreset = (preset: "anthropic" | "evren") => {
+  const applyPreset = (preset: "login" | "anthropic" | "custom") => {
     applyEnv((env) => {
       for (const key of PROVIDER_KEYS) delete env[key];
-      if (preset === "evren") Object.assign(env, EVREN_PRESET);
+      // `login`: hiçbir değişken yazılmaz; Claude Code `claude /login` ile
+      // kaydedilmiş oturumu kullanır.
+      // `anthropic`: resmî uç nokta; yalnızca elle girilecek API anahtarı kalır.
+      // `custom`: uyumlu bir üçüncü taraf API için taban adres ve modeller.
+      if (preset === "custom") Object.assign(env, CUSTOM_PRESET);
     });
-    // Evren'in belgelenmiş günlük kotası; kota ucu okunamazsa yedek olarak kullanılır.
-    if (preset === "evren") patch("dailyBudgetTokens", 15_000_000);
+    // Özel sağlayıcının belgelenmiş günlük kotası; kota ucu okunamazsa yedek.
+    if (preset === "custom") patch("dailyBudgetTokens", 15_000_000);
   };
 
   const parseEnv = (text: string): Record<string, string> | null => {
@@ -137,21 +143,13 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     setDraft((prev) => ({ ...prev, [key]: value }));
   };
 
-  /** Elle güncelleme adımları: denetle, indir+kur (release) veya çek/derle (git). */
-  const runUpdateStep = async (step: "check" | "apply" | "pull" | "build") => {
+  /** Elle güncelleme adımları: denetle veya indir+kur (GitHub Releases). */
+  const runUpdateStep = async (step: "check" | "apply") => {
     if (updateBusy) return;
     setUpdateBusy(step);
     setUpdateError("");
     setUpdateRestart(false);
-    setUpdateNote(
-      step === "check"
-        ? "Denetleniyor…"
-        : step === "apply"
-          ? "Paket indirilip kuruluyor…"
-          : step === "pull"
-            ? "Git’ten çekiliyor…"
-            : "Derleniyor… birkaç dakika sürebilir.",
-    );
+    setUpdateNote(step === "check" ? "Denetleniyor…" : "Paket indirilip kuruluyor…");
     try {
       if (step === "check") {
         const result = await api.updateCheck(draft);
@@ -160,35 +158,17 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
           setUpdateError(result.error);
           return;
         }
-        if (draft.updateMode === "release") {
-          const sha = result.sha256 ? `\nSHA-256: ${result.sha256.slice(0, 16)}…` : "";
-          const target = result.target ? ` · ${result.target}` : "";
-          setUpdateNote(
-            result.available
-              ? `Yeni sürüm hazır: ${result.currentVersion} → ${result.latestVersion}${target}.${sha}\n\n${result.notes}`
-              : `Uygulama güncel (sürüm ${result.currentVersion}).`,
-          );
-          return;
-        }
-        const behind = result.git?.behind ?? 0;
-        const repo = result.git?.dir ? `\nDepo: ${result.git.dir}` : "";
+        const sha = result.sha256 ? `\nSHA-256: ${result.sha256.slice(0, 16)}…` : "";
+        const target = result.target ? ` · ${result.target}` : "";
         setUpdateNote(
           result.available
-            ? `Yeni sürüm hazır: ${result.currentVersion} → ${result.latestVersion}${
-                behind > 0 ? ` · ${behind} commit geride` : ""
-              }. “Derle ve kur” ile yükle.${repo}`
-            : `Depo güncel görünüyor (sürüm ${result.currentVersion}). Sürüm numarası artmadıysa “Derle ve kur” ile mevcut kodu yine de kurabilirsin.${repo}`,
+            ? `Yeni sürüm hazır: ${result.currentVersion} → ${result.latestVersion}${target}.${sha}\n\n${result.notes}`
+            : `Uygulama güncel (sürüm ${result.currentVersion}).`,
         );
-      } else if (step === "apply") {
+      } else {
         const note = await api.updateApply(draft);
         setUpdateNote(note);
-        // Kurulum (release) veya derleme (git) bittiyse yeniden başlatma sunulur.
         // Windows'ta kurulum uygulamayı kendi kapatır; bu düğme zararsızdır.
-        setUpdateRestart(true);
-      } else if (step === "pull") {
-        setUpdateNote(await api.updateGitPull(draft));
-      } else {
-        setUpdateNote(await api.updateBuildInstall(draft));
         setUpdateRestart(true);
       }
     } catch (err) {
@@ -423,20 +403,32 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     <button
                       className="secondary-btn"
                       type="button"
-                      onClick={() => applyPreset("anthropic")}
+                      onClick={() => applyPreset("login")}
                     >
-                      Anthropic (resmî)
+                      Claude oturumu (claude /login)
                     </button>
                     <button
                       className="secondary-btn"
                       type="button"
-                      onClick={() => applyPreset("evren")}
+                      onClick={() => applyPreset("anthropic")}
                     >
-                      Evren LLM API
+                      Anthropic API anahtarı
+                    </button>
+                    <button
+                      className="secondary-btn"
+                      type="button"
+                      onClick={() => applyPreset("custom")}
+                    >
+                      Custom LLM API
                     </button>
                   </div>
                   <span className="field-hint">
-                    Hazır ayar yalnızca alanları doldurur; “Kaydet”e basmadan etkinleşmez.
+                    <strong>Claude oturumu</strong> terminalde <code>claude</code> çalıştırıp{" "}
+                    <code>/login</code> yaptıysanız idealdir: hiçbir belirteç gerekmez.
+                    <strong>Anthropic API anahtarı</strong> resmî uç noktayı kullanır; aşağıya
+                    anahtarınızı girin. <strong>Custom LLM API</strong> OpenAI uyumlu üçüncü taraf
+                    bir sunucu için taban adresi ve modelleri doldurur. Hazır ayar yalnızca
+                    alanları doldurur; “Kaydet”e basmadan etkinleşmez.
                   </span>
                 </div>
                 <label className="field">
@@ -445,7 +437,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     className="input mono"
                     value={envValue(ENV.baseUrl)}
                     onChange={(event) => setEnv(ENV.baseUrl, event.target.value)}
-                    placeholder="https://… — boş = Anthropic resmî adresi"
+                    placeholder="https://… — boş = Claude oturumu / Anthropic resmî adresi"
                   />
                 </label>
                 <label className="field">
@@ -458,7 +450,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       type={showToken ? "text" : "password"}
                       value={envValue(ENV.token)}
                       onChange={(event) => setEnv(ENV.token, event.target.value)}
-                      placeholder="evren_llm_…"
+                      placeholder="sk-… / sağlayıcı belirteci"
                       autoComplete="off"
                       spellCheck={false}
                     />
@@ -626,7 +618,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                   </select>
                   <span className="field-hint">
                     Yerel mod, ~/.claude/projects altındaki transkriptlerdeki token kullanımını toplar.
-                    Sağlayıcı Evren LLM ise kalan kota otomatik olarak <code>/v1/quota</code> ucundan
+                    Sağlayıcı Custom LLM API ise kalan kota otomatik olarak <code>/v1/quota</code> ucundan
                     okunur ve üst çubukta gerçek değer gösterilir.
                   </span>
                 </label>
@@ -683,13 +675,12 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                     }
                   >
                     <option value="release">GitHub Releases — imzalı güncelleme (önerilen)</option>
-                    <option value="git">Geliştirici: Git deposundan çek ve derle</option>
                     <option value="off">Kapalı</option>
                   </select>
                   <span className="field-hint">
-                    Güvenli modda uygulama, public GitHub Release deposundan güncelleme manifestini ve
-                    paketini indirir. GitHub token'ı istemciye hiçbir zaman verilmez;
-                    paketler Tauri dijital imzası ve SHA-256 ile doğrulanır.
+                    Uygulama, public GitHub Release deposundan güncelleme manifestini ve paketini
+                    indirir. GitHub token'ı istemciye hiçbir zaman verilmez; paketler Tauri dijital
+                    imzası ve SHA-256 ile doğrulanır.
                   </span>
                 </label>
                 <div className="switch-row">
@@ -707,79 +698,20 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
               </section>
 
               <section className="settings-section">
-                <h4>{draft.updateMode === "release" ? "Güncelleme kaynağı" : "Geliştirici deposu"}</h4>
-                {draft.updateMode === "release" ? (
-                  <>
-                    <p className="field-hint">
-                      Güncellemeler GitHub Releases'dan otomatik olarak alınır.
-                      Manifest adresi tauri.conf.json'dan varsayılan olarak okunur;
-                      ayarlarda bir şey girmenize gerek yok. İstemci GitHub'a doğrudan
-                      bağlanmaz ve token'ı görmez.
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <label className="field">
-                      <span className="field-label">Depo klasörü</span>
-                      <div className="input-row">
-                        <input
-                          className="input mono"
-                          value={draft.updateGitDir}
-                          onChange={(event) => patch("updateGitDir", event.target.value)}
-                          placeholder="Boş = otomatik bul"
-                        />
-                        <button
-                          className="secondary-btn"
-                          onClick={() => pickFolder("updateGitDir")}
-                          type="button"
-                        >
-                          <IconFolder size={14} />
-                          Seç
-                        </button>
-                      </div>
-                      <span className="field-hint">
-                        Bu mod yalnızca geliştirici içindir. Boş bırakılırsa sırasıyla çalışma
-                        klasörü, ~/.local/share/dot-orkestraci/repo ve derleme klasörü denenir.
-                      </span>
-                    </label>
-                    <label className="field">
-                      <span className="field-label">Dal</span>
-                      <input
-                        className="input mono"
-                        value={draft.updateGitBranch}
-                        onChange={(event) => patch("updateGitBranch", event.target.value)}
-                        placeholder="master"
-                      />
-                      <span className="field-hint">
-                        Varsayılan master. Dal bulunamazsa sırasıyla master ve main denenir.
-                      </span>
-                    </label>
-                    <label className="field">
-                      <span className="field-label">Geliştirici GitHub token'ı (isteğe bağlı)</span>
-                      <input
-                        className="input mono"
-                        type="password"
-                        autoComplete="off"
-                        spellCheck={false}
-                        value={draft.updateGitToken}
-                        onChange={(event) => patch("updateGitToken", event.target.value)}
-                        placeholder="ghp_… / github_pat_…"
-                      />
-                      <span className="field-hint">
-                        Yalnızca geliştirici git modu içindir; son kullanıcı güncellemelerinde
-                        kullanılmaz ve paketlere gömülmez.
-                      </span>
-                    </label>
-                  </>
-                )}
+                <h4>Güncelleme kaynağı</h4>
+                <p className="field-hint">
+                  Güncellemeler GitHub Releases'dan otomatik olarak alınır. Manifest adresi
+                  <code>tauri.conf.json</code> içinden okunur; ayarlarda bir şey girmenize gerek yok.
+                  İstemci GitHub'a doğrudan bağlanmaz ve token'ı görmez.
+                </p>
               </section>
 
               <section className="settings-section">
                 <h4>Bakım</h4>
                 <p className="field-hint">
-                  {draft.updateMode === "release"
-                    ? "“Güncellemeyi denetle” GitHub Releases'dan son sürüm manifestini sorgular; “İndir ve kur” paketi indirir, Tauri imzasını ve SHA-256 özetini doğrular, ardından kurar. Windows'ta NSIS/MSI, Linux'ta AppImage/deb güncellemesi kullanılır."
-                    : "“Derle ve kur”, seçili depo klasöründeki mevcut kodu derleyip platform paketini kurar. Bu geliştirici yoludur; son kullanıcılar GitHub Releases modunu kullanmalıdır."}
+                  “Güncellemeyi denetle” GitHub Releases'dan son sürüm manifestini sorgular;
+                  “İndir ve kur” paketi indirir, Tauri imzasını ve SHA-256 özetini doğrular,
+                  ardından kurar. Windows'ta NSIS/MSI, Linux'ta AppImage/deb güncellemesi kullanılır.
                 </p>
                 <div className="input-row">
                   <button
@@ -790,35 +722,14 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                   >
                     {updateBusy === "check" ? "Denetleniyor…" : "Güncellemeyi denetle"}
                   </button>
-                  {draft.updateMode === "git" ? (
-                    <>
-                      <button
-                        className="secondary-btn"
-                        type="button"
-                        disabled={updateBusy !== ""}
-                        onClick={() => void runUpdateStep("pull")}
-                      >
-                        {updateBusy === "pull" ? "Çekiliyor…" : "Git’ten çek"}
-                      </button>
-                      <button
-                        className="primary-btn"
-                        type="button"
-                        disabled={updateBusy !== ""}
-                        onClick={() => void runUpdateStep("build")}
-                      >
-                        {updateBusy === "build" ? "Derleniyor…" : "Derle ve kur"}
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      className="primary-btn"
-                      type="button"
-                      disabled={updateBusy !== "" || draft.updateMode === "off"}
-                      onClick={() => void runUpdateStep("apply")}
-                    >
-                      {updateBusy === "apply" ? "Kuruluyor…" : "İndir ve kur"}
-                    </button>
-                  )}
+                  <button
+                    className="primary-btn"
+                    type="button"
+                    disabled={updateBusy !== "" || draft.updateMode === "off"}
+                    onClick={() => void runUpdateStep("apply")}
+                  >
+                    {updateBusy === "apply" ? "Kuruluyor…" : "İndir ve kur"}
+                  </button>
                 </div>
                 {updateNote ? (
                   <div className="field-hint mono" style={{ whiteSpace: "pre-wrap" }}>

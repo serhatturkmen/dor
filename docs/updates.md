@@ -71,6 +71,24 @@ Depo → **Settings → Secrets and variables → Actions**:
 Public repoda `contents: write` iznine sahip varsayılan `GITHUB_TOKEN`
 zaten mevcut, ek token gerekmez.
 
+### Windows kod imzalama (isteğe bağlı)
+
+Tauri imzası güncelleme güvenliğini sağlar, ancak Windows'un
+“bilinmeyen yayıncı” uyarısını **kaldırmaz**. Bu uyarı için ayrıca bir
+Authenticode (kod imzalama) sertifikası gerekir. Sertifika alındığında
+şu iki secret'ı ekleyin; CI otomatik olarak imzalar ve doğrular:
+
+| Ad | İçerik |
+|---|---|
+| `WINDOWS_CERTIFICATE` | `.pfx` dosyasının **base64** içeriği (`[Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pfx"))`). |
+| `WINDOWS_CERTIFICATE_PASSWORD` | PFX parolası. |
+
+Secret'lar tanımlı değilse derleme imzasız sürer ve uyarı kalır; mevcut akış bozulmaz.
+
+**Azure Trusted Signing** kullanmak isterseniz CI'ya `trusted-signing-cli`
+kurup `bundle.windows.signCommand` ile imzalama yapılabilir. Bu yol Azure
+aboneliği ve kurumsal doğrulama gerektirir.
+
 ## 3. Release hazırlama
 
 1. Sürümü artırın:
@@ -122,7 +140,6 @@ CI şunları yapar:
 - İmza + SHA-256 doğrulanır, kurulum yapılır ve uygulama yeniden başlar.
 - Hatalar kısa bildirim olarak gösterilir; hiçbir doğrulama atlanmaz.
 - Ayarlar → Güncelleme bölümünde açılışta kontrol seçeneği bulunur.
-  Git modu yalnızca geliştirici içindir.
 
 ## 5. Test
 

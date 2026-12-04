@@ -135,9 +135,9 @@ export function TopBar({
                   isEvren
                     ? usage.quotaRemaining != null
                       ? usage.quotaLimit
-                        ? `Evren kotası: ${fmtInt(usage.quotaRemaining)} / ${fmtInt(usage.quotaLimit)} token kaldı`
-                        : `Evren kotası: ${fmtInt(usage.quotaRemaining)} token kaldı`
-                      : "Evren kotası okunamadı"
+                        ? `Sağlayıcı kotası: ${fmtInt(usage.quotaRemaining)} / ${fmtInt(usage.quotaLimit)} token kaldı`
+                        : `Sağlayıcı kotası: ${fmtInt(usage.quotaRemaining)} token kaldı`
+                      : "Sağlayıcı kotası okunamadı"
                     : "",
                   usage.quotaResetAt ? `Sıfırlanma: ${usage.quotaResetAt}` : "",
                   usage.quotaError ? `Kota okunamadı: ${usage.quotaError}` : "",

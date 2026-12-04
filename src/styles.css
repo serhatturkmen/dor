@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #07090e;
   --bg-elev: #0b0e15;
   --surface: #11151f;
@@ -1468,6 +1469,7 @@ textarea {
 
 select.input {
   appearance: none;
+  color-scheme: inherit;
   background-image:
     linear-gradient(45deg, transparent 50%, var(--muted) 50%),
     linear-gradient(135deg, var(--muted) 50%, transparent 50%);
@@ -1475,6 +1477,22 @@ select.input {
   background-size: 5px 5px, 5px 5px;
   background-repeat: no-repeat;
   padding-right: 30px;
+}
+
+/* Windows WebView2 açılır listeyi ayrı bir pencere olarak çizer; `option`
+   arka planını açıkça boyamazsak koyu temada beyaz kalır ve yazı okunmaz.
+   `color-scheme` yukarıda html düzeyinde ayarlanıyor; burada renkleri
+   tema değişkenlerine bağlıyoruz. */
+select option,
+select optgroup {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+select option:checked,
+select option:focus {
+  background-color: var(--violet);
+  color: #ffffff;
 }
 
 .swatches {
@@ -2881,6 +2899,7 @@ select.input {
 /*  Açık tema                                                          */
 /* ------------------------------------------------------------------ */
 [data-theme="light"] {
+  color-scheme: light;
   --bg: #eef1f7;
   --bg-elev: #ffffff;
   --surface: #ffffff;

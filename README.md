@@ -301,7 +301,7 @@ Claude Code, `ANTHROPIC_*` ortam değişkenleriyle başka bir sağlayıcıya yö
 | Gereksiz trafiği kapat | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` |
 | Kart modelini yok say | `--model` gönderilmez, `ANTHROPIC_MODEL` kullanılır |
 
-Hazır ayarlar alanları doldurur (Anthropic resmî veya Evren LLM API); **Kaydet**'e basmadan etkinleşmez. Boş bırakılan alan Claude Code'un kendi varsayılanını kullanır. Ek/özel değişkenler aynı sekmedeki JSON alanından girilebilir.
+Hazır ayarlar alanları doldurur (Claude oturumu, Anthropic API anahtarı veya Custom LLM API); **Kaydet**'e basmadan etkinleşmez. Boş bırakılan alan Claude Code'un kendi varsayılanını kullanır. Ek/özel değişkenler aynı sekmedeki JSON alanından girilebilir.
 
 Değişkenler her mesajda yeni başlatılan `claude` sürecine ve *Terminalde sürdür* ile açılan terminale aktarılır. Belirteç `state.json` içinde düz metin saklanır; dosya izni `600`'dür.
 
@@ -313,7 +313,7 @@ Değişkenler her mesajda yeni başlatılan `claude` sürecine ve *Terminalde s�
 
 Anthropic kullanım API'si kullanılmaz. Yerel modda bugünkü transkriptlerdeki `usage` alanları toplanır ve ayarlardaki **günlük token bütçesine** oranlanır. Alternatif olarak Ayarlar → Kullanım bölümünden bir kabuk komutu tanımlayıp çıktısını rozet ipucunda gösterebilirsin.
 
-Sağlayıcı **Evren LLM** ise (`ANTHROPIC_BASE_URL` evren sunucusunu gösteriyorsa) üst şerit yerel tahmini bırakır ve kalan kotayı doğrudan `GET /v1/quota` ucundan okur; aynı değer yanıtlardaki `x-evren-daily-remaining-tokens` başlığında da gelir. Kota okunamazsa KALAN göstergesi yerel bütçeyi kalan sanmaz; değer göstermez ve nedeni rozet ipucunda görünür.
+Sağlayıcı **Custom LLM API** ise (`ANTHROPIC_BASE_URL` uyumlu sunucuyu gösteriyorsa) üst şerit yerel tahmini bırakır ve kalan kotayı doğrudan `GET /v1/quota` ucundan okur; aynı değer yanıtlardaki `x-evren-daily-remaining-tokens` başlığında da gelir. Kota okunamazsa KALAN göstergesi yerel bütçeyi kalan sanmaz; değer göstermez ve nedeni rozet ipucunda görünür.
 
 ## Dosya konumları
 
@@ -345,9 +345,8 @@ Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** güncelleme akı�
 
 | Alan | Açıklama |
 |---|---|
-| **Yöntem** | *GitHub Releases* (önerilen), *Geliştirici: Git deposu* veya *Kapalı*. |
+| **Yöntem** | *GitHub Releases* (önerilen) veya *Kapalı*. |
 | **Açılışta kontrol et** | Uygulama açılırken bir kez sessizce kontrol edilir; güncelleme varsa buton indirme okuna dönüşür. |
-| **Depo klasörü / Dal** | Yalnızca geliştirici git modunda kullanılır. |
 
 ### Release akışı
 
@@ -369,13 +368,6 @@ npm run release                # v1.0.0 etiketini push eder
 `deb`, NSIS `.exe` ve `.msi` paketlerini, `.sig` imzalarını, güncelleme
 manifestlerini ve `SHA256SUMS.txt` üretip bu depoya yükler. Yerelde derleme,
 token veya private key gerekmez.
-
-### Geliştirici git modu
-
-Git modu yalnızca geliştirici içindir: `git fetch` → `git merge --ff-only` →
-`npm run app:build` → yerel paket kurulumu. Son kullanıcılar bu modu kullanmamalı
-ve GitHub token'ı dağıtılmamalıdır.
-
 
 ### Sürüm notları penceresi
 
@@ -505,7 +497,7 @@ Gerek ana sayfadaki hızlı kutuda gerek sohbet penceresindeki mesaj alanında `
 - **"Not logged in · Please run /login"** — `claude` CLI oturum açmamış. Terminalde `claude` çalıştırıp giriş yap.
 - **Kart görünmüyor** — `~/.claude/projects` boş olabilir; *İçe aktar* ile taramayı yenile.
 - **Derleme `webkit2gtk-4.1` bulamıyor** — yukarıdaki `apt install` komutunu çalıştır.
-- **“Depoya erişilemedi” (geliştirici git modu)** — `ssh -T git@github.com` ile anahtarı doğrula; anahtar yoksa Ayarlar → Güncelleme → *GitHub token* alanına depo erişimli bir PAT gir.
+- **“Güncelleme adresi bulunamadı”** — İnternet bağlantısını denetle; deponun ilk release'i yayınlanmamışsa güncelleme henüz yoktur.
 
 ## Lisans
 

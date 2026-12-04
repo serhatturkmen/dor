@@ -146,10 +146,51 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: node scripts/verify-signing-key.mjs
 
+      # Windows Authenticode imzası isteğe bağlıdır. Sertifika secret'ları
+      # tanımlıysa PFX içe aktarılır ve Tauri'ye imzalama yapılandırması verilir.
+      # Tanımlı değilse derleme imzasız sürer; "bilinmeyen yayıncı" uyarısı kalır.
+      - name: Windows kod imzalama sertifikasını hazırla
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          "SIGNING_CONFIG=" >> $env:GITHUB_ENV
+          if (-not $env:WINDOWS_CERTIFICATE) {
+            Write-Host "WINDOWS_CERTIFICATE tanımlı değil; imzasız derlenecek."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $secure = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure
+          $conf = @{
+            bundle = @{
+              windows = @{
+                certificateThumbprint = $cert.Thumbprint
+                digestAlgorithm = "sha256"
+                timestampUrl = "http://timestamp.digicert.com"
+              }
+            }
+          } | ConvertTo-Json -Depth 8
+          Set-Content -Path "src-tauri/tauri.signing.conf.json" -Value $conf -Encoding utf8
+          "SIGNING_CONFIG=src-tauri/tauri.signing.conf.json" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Kod imzalama sertifikası hazır: $($cert.Thumbprint)"
+
       - name: Derle (NSIS + MSI)
+        shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: npm run tauri build -- --bundles nsis,msi --config src-tauri/tauri.updater.conf.json
+        run: |
+          $tauriArgs = @(
+            "build",
+            "--bundles", "nsis,msi",
+            "--config", "src-tauri/tauri.updater.conf.json"
+          )
+          if ($env:SIGNING_CONFIG) {
+            $tauriArgs += @("--config", $env:SIGNING_CONFIG)
+          }
+          node node_modules/@tauri-apps/cli/tauri.js @tauriArgs
 
       - name: Güncelleme artefaktlarını doğrula
         shell: pwsh
@@ -162,6 +203,15 @@ jobs:
           if (-not $installerSig) { throw "NSIS imza dosyası bulunamadı" }
           if (-not $msi) { throw "MSI kurulum paketi bulunamadı" }
           if (-not $msiSig) { throw "MSI imza dosyası bulunamadı" }
+          if ($env:SIGNING_CONFIG) {
+            foreach ($f in @($installer) + @($msi)) {
+              $auth = Get-AuthenticodeSignature -FilePath $f.FullName
+              Write-Host "$($f.Name): $($auth.Status)"
+              if ($auth.Status -ne "Valid") { throw "Authenticode imzası geçersiz: $($f.Name) -> $($auth.Status)" }
+            }
+          } else {
+            Write-Host "Authenticode imzası beklenmiyor (sertifika tanımlı değil)."
+          }
           $installer | ForEach-Object { Write-Host $_.FullName }
           $installerSig | ForEach-Object { Write-Host $_.FullName }
           $msi | ForEach-Object { Write-Host $_.FullName }

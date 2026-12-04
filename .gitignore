@@ -3,6 +3,7 @@ node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
+src-tauri/tauri.signing.conf.json
 *.log
 .DS_Store
 server/.env
