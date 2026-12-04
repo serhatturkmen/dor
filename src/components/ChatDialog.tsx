@@ -160,8 +160,8 @@ export function ChatDialog({
   /** Aynı metin ve ses için sesi yeniden üretmemek üzere önbellekten okur. */
   const clipFor = useCallback(
     async (text: string): Promise<SpeechClip> => {
-      // Ses ayarı değişirse eski klip çalınmasın diye anahtara ses de girer.
-      const key = `${settings.speechVoice || "deniz"}\u0000${text}`;
+      // Ses ayarı değişirse eski klip çalınmasın diye anahtara model ve ses de girer.
+      const key = `${settings.speechModel || "voxcpm2"}\u0000${settings.speechVoice || "deniz"}\u0000${text}`;
       const cached = clipsRef.current.get(key);
       if (cached) return cached;
       const clip = await api.speakText(settings, text);

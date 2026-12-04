@@ -34,7 +34,12 @@ export function normalizePages(state: Persisted): Persisted {
     pages.length > 0
       ? pages.map((page, index) => ({
           ...page,
-          kind: page.kind === "company" ? "company" : "board",
+          kind:
+            page.kind === "company"
+              ? "company"
+              : page.kind === "release"
+                ? "release"
+                : "board",
           theme: THEME_ORDER.includes(page.theme) ? page.theme : THEME_ORDER[index % THEME_ORDER.length],
         }))
       : [

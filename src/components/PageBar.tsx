@@ -170,7 +170,7 @@ export function PageBar({
                   <IconPencil size={13} />
                   Sayfayı yeniden adlandır
                 </button>
-                {current?.kind === "company" ? null : (
+                {current?.kind === "company" || current?.kind === "release" ? null : (
                   <>
                     <button
                       className="menu-item"

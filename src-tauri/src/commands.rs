@@ -3,6 +3,7 @@ use tauri::State;
 
 use crate::claude;
 use crate::company;
+use crate::provider::{self, ProviderModels, SpeechCatalog};
 use crate::model::{
     DiscoveredSession, Message, Persisted, Session, SessionActivity, Settings, TerminalResult,
     UsageSnapshot,
@@ -205,6 +206,28 @@ pub async fn speak_text(settings: Settings, text: String) -> Result<SpeechClip, 
     tauri::async_runtime::spawn_blocking(move || speech::synthesize(&settings, &text))
         .await
         .map_err(|err| format!("seslendirme başarısız: {err}"))?
+}
+
+/// Sağlayıcının model listesini (`/v1/models`) okur.
+#[tauri::command]
+pub async fn provider_models(settings: Settings) -> ProviderModels {
+    tauri::async_runtime::spawn_blocking(move || provider::models(&settings))
+        .await
+        .unwrap_or_else(|err| ProviderModels {
+            models: Vec::new(),
+            error: format!("model listesi okunamadı: {err}"),
+        })
+}
+
+/// Sağlayıcının seslendirme modeli ve konuşmacı kataloğunu okur.
+#[tauri::command]
+pub async fn speech_catalog(settings: Settings) -> SpeechCatalog {
+    tauri::async_runtime::spawn_blocking(move || provider::speech_catalog(&settings))
+        .await
+        .unwrap_or_else(|err| SpeechCatalog {
+            error: format!("ses kataloğu okunamadı: {err}"),
+            ..Default::default()
+        })
 }
 
 /// Seslendirilen sesi seçilen yola kaydeder.

@@ -8,8 +8,8 @@ use serde_json::json;
 
 use crate::model::Settings;
 
-/// Evren LLM'in metin seslendirme modeli.
-const TTS_MODEL: &str = "voxcpm2";
+/// Sağlayıcı için varsayılan metin seslendirme modeli.
+const DEFAULT_TTS_MODEL: &str = "voxcpm2";
 /// Seçim boşsa kullanılan varsayılan konuşmacı sesi.
 const DEFAULT_VOICE: &str = "deniz";
 const TTS_TIMEOUT_SECS: &str = "120";
@@ -59,12 +59,14 @@ fn speech_url(base: &str) -> String {
     }
 }
 
-/// Ses isteğinin JSON gövdesini kurar; seçili ses boşsa varsayılana düşer.
+/// Ses isteğinin JSON gövdesini kurar; seçili model/ses boşsa varsayılana düşer.
 fn speech_body(settings: &Settings, input: &str) -> String {
+    let model = settings.speech_model.trim();
+    let model = if model.is_empty() { DEFAULT_TTS_MODEL } else { model };
     let voice = settings.speech_voice.trim();
     let voice = if voice.is_empty() { DEFAULT_VOICE } else { voice };
     json!({
-        "model": TTS_MODEL,
+        "model": model,
         "input": input,
         "voice": voice,
         "response_format": "mp3",
@@ -328,8 +330,17 @@ mod tests {
         let body: serde_json::Value =
             serde_json::from_str(&speech_body(&settings, "Merhaba")).unwrap();
         assert_eq!(body["voice"], "ece");
-        assert_eq!(body["model"], TTS_MODEL);
+        assert_eq!(body["model"], DEFAULT_TTS_MODEL);
         assert_eq!(body["input"], "Merhaba");
+    }
+
+    #[test]
+    fn speech_body_uses_selected_model() {
+        let mut settings = Settings::default();
+        settings.speech_model = "tts-1".to_string();
+        let body: serde_json::Value =
+            serde_json::from_str(&speech_body(&settings, "Merhaba")).unwrap();
+        assert_eq!(body["model"], "tts-1");
     }
 
     #[test]

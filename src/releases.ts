@@ -21,6 +21,23 @@ export interface ReleaseNote {
 /** En yeniden eskiye doğru sürüm notları. */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: "1.0.2",
+    title: "Sağlayıcı, seslendirme ve yenilikler sayfası",
+    date: "Aralık 2026",
+    highlights: [
+      "Sağlayıcı sekmesi yenilendi: “Claude oturumu (claude /login)” seçildiğinde yalnızca bilgilendirme görünür, düzenlenebilir alan çıkmaz. “Custom LLM API” seçimi hiçbir varsayılan adres veya model yazmaz.",
+      "API adresi ve anahtarı girildiğinde model listesi sağlayıcıdan otomatik alınır; ana, Opus, Sonnet, Haiku ve alt ajan modelleri açılır listeden seçilir.",
+      "Ek ortam değişkenlerinde API anahtarı, belirteç ve parola gibi değerler maskelenir; düzenlemek için “Göster” düğmesi kullanılır.",
+      "Genel → Claude Code: elle çalıştırılabilir dosya yolu girişi kaldırıldı; yalnızca “Sına” ve “Kur / Onar” düğmeleri var. Kurulu sürüm tema rengiyle vurgulanır.",
+      "Genel → Seslendirme: model ve konuşmacı listesi sağlayıcıdan okunur. Sağlayıcı konuşmacı sunmuyorsa “Sağlayıcınız konuşmacı seçimini desteklememektedir.” yazar.",
+      "Güncelleme sonrası yenilikler artık modal pencere yerine kendi sekmesinde açılır; şirket portalı arka planda kalır.",
+    ],
+    notes: [
+      "Sağlayıcı modu artık ayarlarda saklanır; eski kayıtlar ortam değişkenlerinden otomatik olarak çıkarılır.",
+      "Seslendirme seçilen modelle çalışır; model ve konuşmacı desteği sağlayıcınızın sunduğu uç noktalara bağlıdır.",
+    ],
+  },
+  {
     version: "1.0.1",
     title: "Koyu tema menüleri ve sağlayıcı seçenekleri",
     date: "Aralık 2026",
@@ -55,7 +72,7 @@ export const RELEASES: ReleaseNote[] = [
       "İçe aktarma: `~/.claude/projects` altındaki mevcut oturumlar taranıp panoya eklenebilir.",
       "Silme: kart menüsünden ya da sohbet penceresindeki çöp kutusundan “Sadece panodan kaldır” (geçmiş korunur) veya “Geçmişiyle birlikte sil” (transkript dosyası da silinir, onay ister). Çalışan bir oturum silinirse önce süreç durdurulur. Şirket portalı oturumları silinemez.",
       "Güvenli otomatik güncelleme: uygulama açılışta veya ↻ düğmesiyle yeni sürümü kontrol eder. Paketler bu depodaki public GitHub Release'lerinden gelir; Tauri dijital imzası ve SHA-256 ile doğrulanır, indirme yüzdesi gösterilir ve kurulum sonrası uygulama yeniden başlar. İstemci hiçbir GitHub token'ı taşımaz.",
-      "Sürüm notları penceresi: uygulama yeni bir sürümle açıldığında, önceki sürümden bu yana yayınlanan notlar tek seferlik “Yenilikler” penceresinde gösterilir.",
+      "Sürüm notları sayfası: uygulama yeni bir sürümle açıldığında, önceki sürümden bu yana yayınlanan notlar tek seferlik “Yenilikler” sekmesinde gösterilir.",
       "Türkçe arayüz, koyu/açık tema ve kart başına sayfa teması (Mor, Camgöbeği, Yeşil, Amber, Gül, Gri).",
       "Windows'ta NSIS `.exe` ve MSI `.msi`, Linux'ta AppImage ve `.deb` paketleri; güncellemeler platforma ve mimariye uygun imzalı paketle gelir.",
     ],

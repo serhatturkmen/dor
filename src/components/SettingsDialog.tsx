@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import { APP_VERSION, IS_TAURI, PERMISSION_MODES, api, fmtInt } from "../api";
-import type { Settings } from "../types";
+import { resolveProviderMode, type ProviderMode } from "../provider";
+import type { Settings, SpeechCatalog } from "../types";
 import { Modal } from "./Modal";
-import { IconFolder } from "./Icons";
+import { IconFolder, IconSpark } from "./Icons";
 
 interface SettingsDialogProps {
   settings: Settings;
@@ -27,6 +28,7 @@ const TABS: { id: Tab; label: string }[] = [
 const ENV = {
   baseUrl: "ANTHROPIC_BASE_URL",
   token: "ANTHROPIC_AUTH_TOKEN",
+  apiKey: "ANTHROPIC_API_KEY",
   model: "ANTHROPIC_MODEL",
   opus: "ANTHROPIC_DEFAULT_OPUS_MODEL",
   sonnet: "ANTHROPIC_DEFAULT_SONNET_MODEL",
@@ -35,25 +37,16 @@ const ENV = {
   noTraffic: "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
 } as const;
 
-const PROVIDER_KEYS: string[] = Object.values(ENV);
-
-/** `voxcpm2` modelinin hazır konuşmacı sesleri. */
-const SPEECH_VOICES: { id: string; label: string }[] = [
-  { id: "deniz", label: "Deniz" },
-  { id: "ece", label: "Ece" },
-  { id: "emre", label: "Emre" },
-  { id: "kaan", label: "Kaan" },
+const PROVIDER_KEYS: string[] = [
+  ENV.baseUrl,
+  ENV.token,
+  ENV.apiKey,
+  ENV.model,
+  ENV.opus,
+  ENV.sonnet,
+  ENV.haiku,
+  ENV.subagent,
 ];
-
-const CUSTOM_PRESET: Record<string, string> = {
-  [ENV.baseUrl]: "https://evren-llmapi.ssyz.org.tr",
-  [ENV.model]: "glm-5.3",
-  [ENV.opus]: "glm-5.3",
-  [ENV.sonnet]: "glm-5.3",
-  [ENV.haiku]: "qwen3.8-flash-next",
-  [ENV.subagent]: "glm-5.3",
-  [ENV.noTraffic]: "1",
-};
 
 const MODEL_FIELDS: { key: string; label: string; placeholder: string }[] = [
   { key: ENV.model, label: "Ana model", placeholder: "ANTHROPIC_MODEL — örn. glm-5.3" },
@@ -63,36 +56,86 @@ const MODEL_FIELDS: { key: string; label: string; placeholder: string }[] = [
   { key: ENV.subagent, label: "Alt ajan modeli", placeholder: "CLAUDE_CODE_SUBAGENT_MODEL" },
 ];
 
+/** API anahtarı/parola gibi görünen ortam değişkenleri maskelenir. */
+const SECRET_KEY_RE = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
+
+function maskEnv(env: Record<string, string>): Record<string, string> {
+  const masked: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    masked[key] = SECRET_KEY_RE.test(key) && value ? "••••••••" : value;
+  }
+  return masked;
+}
+
+function envJson(env: Record<string, string>, masked: boolean): string {
+  return JSON.stringify(masked ? maskEnv(env) : env, null, 2);
+}
+
+function withCurrent(options: string[], current: string): string[] {
+  const list = [...options];
+  if (current && !list.includes(current)) list.unshift(current);
+  return list;
+}
+
 export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProps) {
-  // Eski demo kayıtlarında `speechVoice` bulunmayabilir; varsayılana düş.
-  // Geliştirici git modu kaldırıldı; eski kayıtlar güvenli moda taşınır.
+  // Eski kayıtlarda `providerMode` yoktur; ortam değişkenlerinden çıkarılır.
+  const initialMode = resolveProviderMode(settings);
   const [draft, setDraft] = useState<Settings>({
     ...settings,
+    // Geliştirici git modu kaldırıldı; eski kayıtlar güvenli moda taşınır.
     updateMode: settings.updateMode === "git" ? "release" : settings.updateMode,
+    providerMode: initialMode,
     speechVoice: settings.speechVoice || "deniz",
+    speechModel: settings.speechModel || "voxcpm2",
   });
   const [tab, setTab] = useState<Tab>("general");
+  const [providerMode, setProviderMode] = useState<ProviderMode>(initialMode);
   const [probe, setProbe] = useState("");
   const [installing, setInstalling] = useState(false);
-  const [resolved, setResolved] = useState("");
-  const [envText, setEnvText] = useState(() => JSON.stringify(settings.envExtra || {}, null, 2));
+  const [claudeProbe, setClaudeProbe] = useState<{
+    installed: boolean;
+    path: string;
+    version: string;
+    error: string;
+    busy: boolean;
+  }>({ installed: false, path: "", version: "", error: "", busy: false });
+  const [envText, setEnvText] = useState(() => envJson(settings.envExtra || {}, true));
   const [envError, setEnvError] = useState("");
+  const [showEnvSecrets, setShowEnvSecrets] = useState(false);
   const [showToken, setShowToken] = useState(false);
-  const [updateBusy, setUpdateBusy] = useState<"" | "check" | "apply">(
-    "",
-  );
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [modelsBusy, setModelsBusy] = useState(false);
+  const [modelsError, setModelsError] = useState("");
+  const [speechCatalog, setSpeechCatalog] = useState<SpeechCatalog | null>(null);
+  const [speechBusy, setSpeechBusy] = useState(false);
+  const [speechError, setSpeechError] = useState("");
+  const [updateBusy, setUpdateBusy] = useState<"" | "check" | "apply">("");
   const [updateNote, setUpdateNote] = useState("");
   const [updateError, setUpdateError] = useState("");
   /** Kurulum tamamlandıktan sonra yeniden başlatma düğmesi gösterilsin mi? */
   const [updateRestart, setUpdateRestart] = useState(false);
 
+  const claudeChecked = useRef(false);
+  const lastModelsKey = useRef("");
+  const lastSpeechKey = useRef("");
+
   const envValue = (key: string) => draft.envExtra[key] ?? "";
+  const baseValue = envValue(ENV.baseUrl);
+  const tokenValue = envValue(ENV.token);
+  const apiKeyValue = envValue(ENV.apiKey);
+  const hasToken = Boolean(tokenValue.trim() || apiKeyValue.trim());
+  const hasProvider = Boolean(hasToken && (providerMode !== "custom" || baseValue.trim()));
+  const canFetchModels = providerMode !== "login" && hasProvider;
+
+  const patch = <K extends keyof Settings>(key: K, value: Settings[K]) => {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  };
 
   const applyEnv = (mutate: (env: Record<string, string>) => void) => {
     const next = { ...draft.envExtra };
     mutate(next);
     setDraft((prev) => ({ ...prev, envExtra: next }));
-    setEnvText(JSON.stringify(next, null, 2));
+    setEnvText(envJson(next, !showEnvSecrets));
     setEnvError("");
   };
 
@@ -103,17 +146,16 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     });
   };
 
-  const applyPreset = (preset: "login" | "anthropic" | "custom") => {
+  const applyPreset = (preset: ProviderMode) => {
+    setProviderMode(preset);
+    patch("providerMode", preset);
     applyEnv((env) => {
+      // Hazır ayar yalnızca sağlayıcı değişkenlerini temizler. Özel sağlayıcı
+      // için varsayılan adres/model yazılmaz; kullanıcı kendisi girer.
       for (const key of PROVIDER_KEYS) delete env[key];
-      // `login`: hiçbir değişken yazılmaz; Claude Code `claude /login` ile
-      // kaydedilmiş oturumu kullanır.
-      // `anthropic`: resmî uç nokta; yalnızca elle girilecek API anahtarı kalır.
-      // `custom`: uyumlu bir üçüncü taraf API için taban adres ve modeller.
-      if (preset === "custom") Object.assign(env, CUSTOM_PRESET);
     });
-    // Özel sağlayıcının belgelenmiş günlük kotası; kota ucu okunamazsa yedek.
-    if (preset === "custom") patch("dailyBudgetTokens", 15_000_000);
+    setModelOptions([]);
+    setModelsError("");
   };
 
   const parseEnv = (text: string): Record<string, string> | null => {
@@ -130,17 +172,25 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     }
   };
 
-  const submit = () => {
-    const parsed = parseEnv(envText);
-    if (!parsed) {
-      setEnvError("Geçersiz JSON — düzeltmeden kaydedilemez.");
-      return;
-    }
-    onSave({ ...draft, envExtra: parsed });
+  const toggleEnvSecrets = () => {
+    const next = !showEnvSecrets;
+    setShowEnvSecrets(next);
+    setEnvText(envJson(draft.envExtra, !next));
+    setEnvError("");
   };
 
-  const patch = <K extends keyof Settings>(key: K, value: Settings[K]) => {
-    setDraft((prev) => ({ ...prev, [key]: value }));
+  const submit = () => {
+    if (showEnvSecrets) {
+      const parsed = parseEnv(envText);
+      if (!parsed) {
+        setEnvError("Geçersiz JSON — düzeltmeden kaydedilemez.");
+        return;
+      }
+      onSave({ ...draft, providerMode, envExtra: parsed });
+      return;
+    }
+    // Maskeli görünümde gizli değerler korunur; gerçek değerler `draft` içinde.
+    onSave({ ...draft, providerMode });
   };
 
   /** Elle güncelleme adımları: denetle veya indir+kur (GitHub Releases). */
@@ -179,11 +229,11 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     }
   };
 
-  const pickFolder = async (key: "defaultCwd" | "updateGitDir") => {
-    const label = key === "defaultCwd" ? "Varsayılan çalışma klasörü" : "Git deposu klasörü";
+  const pickFolder = async () => {
+    const label = "Varsayılan çalışma klasörü";
     if (!IS_TAURI) {
-      const typed = window.prompt(label, draft[key] || "/home/");
-      if (typed) patch(key, typed);
+      const typed = window.prompt(label, draft.defaultCwd || "/home/");
+      if (typed) patch("defaultCwd", typed);
       return;
     }
     try {
@@ -191,23 +241,44 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
         directory: true,
         multiple: false,
         title: label,
-        defaultPath: draft[key] || undefined,
+        defaultPath: draft.defaultCwd || undefined,
       });
-      if (typeof picked === "string") patch(key, picked);
+      if (typeof picked === "string") patch("defaultCwd", picked);
     } catch (err) {
       console.warn(err);
     }
   };
 
   const testClaude = async () => {
+    setClaudeProbe((prev) => ({ ...prev, busy: true, error: "" }));
     setProbe("sınanıyor…");
     try {
+      const installed = await api.claudeInstalled(draft);
+      if (!installed) {
+        setProbe("Claude Code bulunamadı.");
+        setClaudeProbe({
+          installed: false,
+          path: "",
+          version: "",
+          error: "Claude Code bulunamadı.",
+          busy: false,
+        });
+        return;
+      }
       const bin = await api.resolveClaude(draft);
-      setResolved(bin);
       const version = await api.claudeVersion(draft);
-      setProbe(`${version}`);
+      setProbe(version);
+      setClaudeProbe({
+        installed: true,
+        path: bin,
+        version,
+        error: "",
+        busy: false,
+      });
     } catch (err) {
-      setProbe(`hata: ${String(err)}`);
+      const message = `hata: ${String(err)}`;
+      setProbe(message);
+      setClaudeProbe((prev) => ({ ...prev, error: message, busy: false }));
     }
   };
 
@@ -218,13 +289,95 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
     try {
       const message = await api.ensureClaude(draft);
       setProbe(message);
-      setResolved(await api.resolveClaude(draft));
+      await testClaude();
     } catch (err) {
-      setProbe(`kurulamadı: ${String(err)}`);
+      const message = `kurulamadı: ${String(err)}`;
+      setProbe(message);
+      setClaudeProbe((prev) => ({ ...prev, error: message }));
     } finally {
       setInstalling(false);
     }
   };
+
+  const fetchModels = async () => {
+    if (modelsBusy || !canFetchModels) return;
+    setModelsBusy(true);
+    setModelsError("");
+    try {
+      const result = await api.providerModels({ ...draft, providerMode });
+      setModelOptions(result.models);
+      if (result.error) setModelsError(result.error);
+      else if (result.models.length === 0) setModelsError("Sağlayıcı model listesi döndürmedi.");
+    } catch (err) {
+      setModelsError(String(err));
+    } finally {
+      setModelsBusy(false);
+    }
+  };
+
+  const refreshSpeech = async () => {
+    if (speechBusy) return;
+    setSpeechBusy(true);
+    setSpeechError("");
+    try {
+      const result = await api.speechCatalog({ ...draft, providerMode });
+      setSpeechCatalog(result);
+      if (result.error) setSpeechError(result.error);
+    } catch (err) {
+      setSpeechCatalog(null);
+      setSpeechError(String(err));
+    } finally {
+      setSpeechBusy(false);
+    }
+  };
+
+  // Claude Code durumunu ilk açılışta bir kez yokla.
+  useEffect(() => {
+    if (claudeChecked.current) return;
+    claudeChecked.current = true;
+    void testClaude();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Sağlayıcı sekmesinde adres + anahtar varsa modelleri otomatik getir.
+  const modelsKey = `${providerMode}\u0000${baseValue}\u0000${tokenValue}\u0000${apiKeyValue}`;
+  useEffect(() => {
+    if (tab !== "provider" || !canFetchModels) return;
+    if (lastModelsKey.current === modelsKey) return;
+    lastModelsKey.current = modelsKey;
+    const timer = window.setTimeout(() => {
+      void fetchModels();
+    }, 450);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, modelsKey, canFetchModels]);
+
+  // Genel sekmesinde seslendirme kataloğunu sağlayıcıdan oku.
+  const speechKey = `${providerMode}\u0000${baseValue}\u0000${tokenValue}\u0000${apiKeyValue}`;
+  useEffect(() => {
+    if (tab !== "general" || !hasProvider) return;
+    if (lastSpeechKey.current === speechKey) return;
+    lastSpeechKey.current = speechKey;
+    void refreshSpeech();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, speechKey, hasProvider]);
+
+  const modelChoices = (current: string) =>
+    modelOptions.length > 0 ? withCurrent(modelOptions, current) : [];
+  const speechModelChoices =
+    (speechCatalog?.models?.length ?? 0) > 0
+      ? withCurrent(speechCatalog?.models ?? [], draft.speechModel || "voxcpm2")
+      : [];
+  const voiceChoices = (() => {
+    const list = (speechCatalog?.voices ?? []).map((voice) => ({
+      value: voice.id,
+      label: voice.label,
+    }));
+    if (draft.speechVoice && !list.some((voice) => voice.value === draft.speechVoice)) {
+      list.unshift({ value: draft.speechVoice, label: `${draft.speechVoice} (kayıtlı)` });
+    }
+    return list;
+  })();
 
   return (
     <Modal
@@ -262,29 +415,53 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
             <>
               <section className="settings-section">
                 <h4>Claude Code</h4>
-                <label className="field">
-                  <span className="field-label">Çalıştırılabilir dosya yolu</span>
-                  <div className="input-row">
-                    <input
-                      className="input mono"
-                      value={draft.claudeBin}
-                      onChange={(event) => patch("claudeBin", event.target.value)}
-                      placeholder="Boş = otomatik bul (~/.local/bin/claude)"
-                    />
-                    <button className="secondary-btn" onClick={testClaude} type="button">
-                      Sına
-                    </button>
-                    <button
-                      className="secondary-btn"
-                      onClick={installClaude}
-                      type="button"
-                      disabled={installing}
-                    >
-                      {installing ? "Kuruluyor…" : "Kur / Onar"}
-                    </button>
+                <div className="claude-status">
+                  <div className="claude-status-row">
+                    <span className="claude-status-label">Durum</span>
+                    {claudeProbe.busy ? (
+                      <span className="claude-status-muted">sınanıyor…</span>
+                    ) : claudeProbe.installed ? (
+                      <span className="claude-status-ok">Kurulu</span>
+                    ) : (
+                      <span className="claude-status-missing">Bulunamadı</span>
+                    )}
                   </div>
-                  <span className="field-hint">{probe || resolved || "Otomatik bulunur; gerekirse tam yolu yaz."}</span>
-                </label>
+                  {claudeProbe.path ? (
+                    <div className="claude-path mono" title={claudeProbe.path}>
+                      {claudeProbe.path}
+                    </div>
+                  ) : null}
+                  {claudeProbe.installed && claudeProbe.version ? (
+                    <div className="claude-version">
+                      <IconSpark size={12} />
+                      <span className="mono">{claudeProbe.version}</span>
+                    </div>
+                  ) : null}
+                  {claudeProbe.error ? (
+                    <div className="field-hint error">{claudeProbe.error}</div>
+                  ) : null}
+                </div>
+                <div className="input-row">
+                  <button
+                    className="secondary-btn"
+                    onClick={testClaude}
+                    type="button"
+                    disabled={claudeProbe.busy || installing}
+                  >
+                    {claudeProbe.busy ? "Sınanıyor…" : "Sına"}
+                  </button>
+                  <button
+                    className="secondary-btn"
+                    onClick={installClaude}
+                    type="button"
+                    disabled={installing}
+                  >
+                    {installing ? "Kuruluyor…" : "Kur / Onar"}
+                  </button>
+                </div>
+                <span className="field-hint">
+                  Claude Code otomatik bulunur; eksikse “Kur / Onar” ile sessizce kurulur.
+                </span>
                 <label className="field">
                   <span className="field-label">Transkript klasörü</span>
                   <input
@@ -307,7 +484,7 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                       onChange={(event) => patch("defaultCwd", event.target.value)}
                       placeholder="Ev dizini"
                     />
-                    <button className="secondary-btn" onClick={() => pickFolder("defaultCwd")} type="button">
+                    <button className="secondary-btn" onClick={pickFolder} type="button">
                       <IconFolder size={14} />
                       Seç
                     </button>
@@ -371,24 +548,74 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
 
               <section className="settings-section">
                 <h4>Seslendirme</h4>
-                <label className="field">
-                  <span className="field-label">Konuşmacı sesi</span>
-                  <select
-                    className="input"
-                    value={draft.speechVoice || "deniz"}
-                    onChange={(event) => patch("speechVoice", event.target.value)}
+                <div className="field-row">
+                  <label className="field">
+                    <span className="field-label">Model</span>
+                    {speechModelChoices.length > 0 ? (
+                      <select
+                        className="input"
+                        value={draft.speechModel || "voxcpm2"}
+                        onChange={(event) => patch("speechModel", event.target.value)}
+                      >
+                        {speechModelChoices.map((model) => (
+                          <option key={model} value={model}>
+                            {model}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        className="input mono"
+                        value={draft.speechModel}
+                        onChange={(event) => patch("speechModel", event.target.value)}
+                        placeholder="voxcpm2"
+                      />
+                    )}
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Konuşmacı sesi</span>
+                    {voiceChoices.length > 0 ? (
+                      <select
+                        className="input"
+                        value={draft.speechVoice}
+                        onChange={(event) => patch("speechVoice", event.target.value)}
+                      >
+                        {voiceChoices.map((voice) => (
+                          <option key={voice.value} value={voice.value}>
+                            {voice.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="speech-unsupported">
+                        {speechBusy
+                          ? "Sağlayıcı taranıyor…"
+                          : "Sağlayıcınız konuşmacı seçimini desteklememektedir."}
+                      </div>
+                    )}
+                  </label>
+                </div>
+                <div className="input-row">
+                  <button
+                    className="secondary-btn"
+                    onClick={refreshSpeech}
+                    type="button"
+                    disabled={speechBusy || !hasProvider}
                   >
-                    {SPEECH_VOICES.map((voice) => (
-                      <option key={voice.id} value={voice.id}>
-                        {voice.label}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="field-hint">
-                    Sohbetteki “Dinle” ve “İndir” düğmeleri metni bu sesle okur. Değişiklik
-                    kaydedildikten sonraki seslendirmelerde geçerli olur.
-                  </span>
-                </label>
+                    {speechBusy ? "Taranıyor…" : "Sesleri yenile"}
+                  </button>
+                  {speechCatalog?.supported ? (
+                    <span className="field-hint">
+                      {speechCatalog.voices.length} konuşmacı bulundu.
+                    </span>
+                  ) : null}
+                </div>
+                {speechError ? <span className="field-hint error">{speechError}</span> : null}
+                <span className="field-hint">
+                  {hasProvider
+                    ? "Model ve konuşmacı listesi sağlayıcıdan okunur. Sohbetteki “Dinle” ve “İndir” düğmeleri metni bu sesle okur."
+                    : "Ses listesi için Sağlayıcı sekmesinde API adresi ve anahtarını girin."}
+                </span>
               </section>
             </>
           ) : null}
@@ -399,23 +626,23 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                 <h4>Sağlayıcı</h4>
                 <div className="field">
                   <span className="field-label">Hazır ayar</span>
-                  <div className="input-row">
+                  <div className="input-row provider-presets">
                     <button
-                      className="secondary-btn"
+                      className={`secondary-btn ${providerMode === "login" ? "active" : ""}`}
                       type="button"
                       onClick={() => applyPreset("login")}
                     >
                       Claude oturumu (claude /login)
                     </button>
                     <button
-                      className="secondary-btn"
+                      className={`secondary-btn ${providerMode === "anthropic" ? "active" : ""}`}
                       type="button"
                       onClick={() => applyPreset("anthropic")}
                     >
                       Anthropic API anahtarı
                     </button>
                     <button
-                      className="secondary-btn"
+                      className={`secondary-btn ${providerMode === "custom" ? "active" : ""}`}
                       type="button"
                       onClick={() => applyPreset("custom")}
                     >
@@ -424,120 +651,194 @@ export function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProp
                   </div>
                   <span className="field-hint">
                     <strong>Claude oturumu</strong> terminalde <code>claude</code> çalıştırıp{" "}
-                    <code>/login</code> yaptıysanız idealdir: hiçbir belirteç gerekmez.
-                    <strong>Anthropic API anahtarı</strong> resmî uç noktayı kullanır; aşağıya
-                    anahtarınızı girin. <strong>Custom LLM API</strong> OpenAI uyumlu üçüncü taraf
-                    bir sunucu için taban adresi ve modelleri doldurur. Hazır ayar yalnızca
-                    alanları doldurur; “Kaydet”e basmadan etkinleşmez.
+                    <code>/login</code> yaptıysanız idealdir: hiçbir belirteç gerekmez.{" "}
+                    <strong>Anthropic API anahtarı</strong> resmî uç noktayı kullanır.{" "}
+                    <strong>Custom LLM API</strong> OpenAI uyumlu üçüncü taraf bir sunucu içindir;
+                    adres ve modeller boş bırakılır, siz doldurursunuz. Hazır ayar yalnızca
+                    alanları temizler; “Kaydet”e basmadan etkinleşmez.
                   </span>
                 </div>
-                <label className="field">
-                  <span className="field-label">API adresi (ANTHROPIC_BASE_URL)</span>
-                  <input
-                    className="input mono"
-                    value={envValue(ENV.baseUrl)}
-                    onChange={(event) => setEnv(ENV.baseUrl, event.target.value)}
-                    placeholder="https://… — boş = Claude oturumu / Anthropic resmî adresi"
-                  />
-                </label>
-                <label className="field">
-                  <span className="field-label">
-                    Kimlik doğrulama belirteci (ANTHROPIC_AUTH_TOKEN)
-                  </span>
-                  <div className="input-row">
-                    <input
-                      className="input mono"
-                      type={showToken ? "text" : "password"}
-                      value={envValue(ENV.token)}
-                      onChange={(event) => setEnv(ENV.token, event.target.value)}
-                      placeholder="sk-… / sağlayıcı belirteci"
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                    <button
-                      className="secondary-btn"
-                      type="button"
-                      onClick={() => setShowToken((value) => !value)}
-                    >
-                      {showToken ? "Gizle" : "Göster"}
-                    </button>
-                  </div>
-                  <span className="field-hint">
-                    Belirteç yalnızca Claude Code sürecine aktarılır; state.json içinde düz metin
-                    olarak saklanır (dosya izni 600).
-                  </span>
-                </label>
-              </section>
 
-              <section className="settings-section">
-                <h4>Modeller</h4>
-                {MODEL_FIELDS.map((field) => (
-                  <label className="field" key={field.key}>
-                    <span className="field-label">
-                      {field.label} <span className="mono field-env">({field.key})</span>
-                    </span>
-                    <input
-                      className="input mono"
-                      value={envValue(field.key)}
-                      onChange={(event) => setEnv(field.key, event.target.value)}
-                      placeholder={field.placeholder}
-                    />
-                  </label>
-                ))}
-                <div className="switch-row">
-                  <div>
-                    <div className="switch-title">Kart modelini yok say</div>
-                    <div className="switch-sub">
-                      Açıksa oturumlardaki model adı geçilmez; ANTHROPIC_MODEL kullanılır
+                {providerMode === "login" ? (
+                  <div className="provider-info">
+                    <div className="provider-info-title">
+                      <IconSpark size={13} />
+                      Claude oturumu kullanılıyor
                     </div>
+                    <p>
+                      Claude Code, terminalde <code>claude</code> çalıştırıp <code>/login</code>{" "}
+                      yaptığınız oturumu kullanır. Ek API adresi, anahtar veya model tanımlamanız
+                      gerekmez. Başka bir sağlayıcıya geçmek için yukarıdaki hazır ayarlardan birini
+                      seçin.
+                    </p>
                   </div>
-                  <input
-                    type="checkbox"
-                    className="switch"
-                    checked={draft.ignoreSessionModel}
-                    onChange={(event) => patch("ignoreSessionModel", event.target.checked)}
-                  />
-                </div>
-                <span className="field-hint">
-                  Boş bırakılan alan Claude Code'un kendi varsayılanını kullanır. Oturumda model
-                  seçilmemişse ANTHROPIC_MODEL geçerli olur.
-                </span>
+                ) : (
+                  <>
+                    <label className="field">
+                      <span className="field-label">API adresi (ANTHROPIC_BASE_URL)</span>
+                      <input
+                        className="input mono"
+                        value={baseValue}
+                        onChange={(event) => setEnv(ENV.baseUrl, event.target.value)}
+                        placeholder={
+                          providerMode === "anthropic"
+                            ? "Boş = https://api.anthropic.com"
+                            : "https://… — sağlayıcı taban adresi"
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">
+                        Kimlik doğrulama belirteci (ANTHROPIC_AUTH_TOKEN)
+                      </span>
+                      <div className="input-row">
+                        <input
+                          className="input mono"
+                          type={showToken ? "text" : "password"}
+                          value={tokenValue}
+                          onChange={(event) => setEnv(ENV.token, event.target.value)}
+                          placeholder="sk-… / sağlayıcı belirteci"
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                        <button
+                          className="secondary-btn"
+                          type="button"
+                          onClick={() => setShowToken((value) => !value)}
+                        >
+                          {showToken ? "Gizle" : "Göster"}
+                        </button>
+                      </div>
+                      <span className="field-hint">
+                        Belirteç yalnızca Claude Code sürecine aktarılır; state.json içinde düz
+                        metin olarak saklanır (dosya izni 600).
+                      </span>
+                    </label>
+                  </>
+                )}
               </section>
 
-              <section className="settings-section">
-                <h4>Gelişmiş</h4>
-                <div className="switch-row">
-                  <div>
-                    <div className="switch-title">Gereksiz trafiği kapat</div>
-                    <div className="switch-sub">CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    className="switch"
-                    checked={envValue(ENV.noTraffic) === "1"}
-                    onChange={(event) => setEnv(ENV.noTraffic, event.target.checked ? "1" : "")}
-                  />
-                </div>
-                <label className="field">
-                  <span className="field-label">Ek ortam değişkenleri (JSON)</span>
-                  <textarea
-                    className="input textarea mono"
-                    rows={4}
-                    value={envText}
-                    onChange={(event) => {
-                      const text = event.target.value;
-                      setEnvText(text);
-                      const parsed = parseEnv(text);
-                      setEnvError(parsed ? "" : "Geçersiz JSON — kaydetmeden düzelt.");
-                      if (parsed) setDraft((prev) => ({ ...prev, envExtra: parsed }));
-                    }}
-                  />
-                  <span className={`field-hint ${envError ? "error" : ""}`}>
-                    {envError ||
-                      'Yukarıdaki alanların dışında kalan değişkenler. Örn. {"ANTHROPIC_API_KEY": "…"}'}
-                  </span>
-                </label>
-              </section>
+              {providerMode !== "login" ? (
+                <>
+                  <section className="settings-section">
+                    <h4>Modeller</h4>
+                    <div className="input-row">
+                      <button
+                        className="secondary-btn"
+                        type="button"
+                        onClick={fetchModels}
+                        disabled={modelsBusy || !canFetchModels}
+                      >
+                        {modelsBusy ? "Getiriliyor…" : "Modelleri getir"}
+                      </button>
+                      {modelOptions.length > 0 ? (
+                        <span className="field-hint">{modelOptions.length} model bulundu.</span>
+                      ) : null}
+                    </div>
+                    {modelsError ? <span className="field-hint error">{modelsError}</span> : null}
+                    {MODEL_FIELDS.map((field) => {
+                      const value = envValue(field.key);
+                      const choices = modelChoices(value);
+                      return (
+                        <label className="field" key={field.key}>
+                          <span className="field-label">
+                            {field.label} <span className="mono field-env">({field.key})</span>
+                          </span>
+                          {choices.length > 0 ? (
+                            <select
+                              className="input"
+                              value={value}
+                              onChange={(event) => setEnv(field.key, event.target.value)}
+                            >
+                              <option value="">— seçin —</option>
+                              {choices.map((model) => (
+                                <option key={model} value={model}>
+                                  {model}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              className="input mono"
+                              value={value}
+                              onChange={(event) => setEnv(field.key, event.target.value)}
+                              placeholder={field.placeholder}
+                            />
+                          )}
+                        </label>
+                      );
+                    })}
+                    <div className="switch-row">
+                      <div>
+                        <div className="switch-title">Kart modelini yok say</div>
+                        <div className="switch-sub">
+                          Açıksa oturumlardaki model adı geçilmez; ANTHROPIC_MODEL kullanılır
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        className="switch"
+                        checked={draft.ignoreSessionModel}
+                        onChange={(event) => patch("ignoreSessionModel", event.target.checked)}
+                      />
+                    </div>
+                    <span className="field-hint">
+                      Adres ve anahtar girildiğinde model listesi sağlayıcıdan otomatik çekilir.
+                      Boş bırakılan alan Claude Code'un kendi varsayılanını kullanır.
+                    </span>
+                  </section>
+
+                  <section className="settings-section">
+                    <h4>Gelişmiş</h4>
+                    <div className="switch-row">
+                      <div>
+                        <div className="switch-title">Gereksiz trafiği kapat</div>
+                        <div className="switch-sub">CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1</div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        className="switch"
+                        checked={envValue(ENV.noTraffic) === "1"}
+                        onChange={(event) =>
+                          setEnv(ENV.noTraffic, event.target.checked ? "1" : "")
+                        }
+                      />
+                    </div>
+                    <label className="field">
+                      <div className="field-label-row">
+                        <span className="field-label">Ek ortam değişkenleri (JSON)</span>
+                        <button
+                          className="ghost-btn env-toggle"
+                          type="button"
+                          onClick={toggleEnvSecrets}
+                        >
+                          {showEnvSecrets ? "Gizle" : "Göster"}
+                        </button>
+                      </div>
+                      <textarea
+                        className="input textarea mono"
+                        rows={4}
+                        value={envText}
+                        readOnly={!showEnvSecrets}
+                        onChange={(event) => {
+                          if (!showEnvSecrets) return;
+                          const text = event.target.value;
+                          setEnvText(text);
+                          const parsed = parseEnv(text);
+                          setEnvError(parsed ? "" : "Geçersiz JSON — kaydetmeden düzelt.");
+                          if (parsed) setDraft((prev) => ({ ...prev, envExtra: parsed }));
+                        }}
+                      />
+                      <span className={`field-hint ${envError ? "error" : ""}`}>
+                        {envError ||
+                          (showEnvSecrets
+                            ? 'Yukarıdaki alanların dışında kalan değişkenler. Örn. {"ANTHROPIC_API_KEY": "…"}'
+                            : "API anahtarı ve belirteç gibi gizli değerler maskelendi. Düzenlemek için “Göster”e basın.")}
+                      </span>
+                    </label>
+                  </section>
+                </>
+              ) : null}
             </>
           ) : null}
 

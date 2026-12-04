@@ -65,8 +65,35 @@ export interface Settings {
   updateLastSeenVersion: string;
   /** Şirket ajanları her görev sınırında yeni bağlamla devam etsin mi? */
   companyContextReset: boolean;
+  /** Sağlayıcı seçimi: `login`, `anthropic` veya `custom`. */
+  providerMode: ProviderMode;
   /** Seslendirmede kullanılan konuşmacı sesi (`deniz`, `ece`, `emre`, `kaan`). */
   speechVoice: string;
+  /** Seslendirmede kullanılan model (varsayılan `voxcpm2`). */
+  speechModel: string;
+}
+
+/** Sağlayıcı hazır ayarları. */
+export type ProviderMode = "login" | "anthropic" | "custom";
+
+/** Sağlayıcının `/v1/models` yanıtından okunan model listesi. */
+export interface ProviderModels {
+  models: string[];
+  error: string;
+}
+
+/** Sağlayıcının sunduğu bir konuşmacı sesi. */
+export interface SpeechVoiceOption {
+  id: string;
+  label: string;
+}
+
+/** Seslendirme modeli ve konuşmacı kataloğu. */
+export interface SpeechCatalog {
+  models: string[];
+  voices: SpeechVoiceOption[];
+  supported: boolean;
+  error: string;
 }
 
 export interface WindowGeom {
@@ -91,8 +118,8 @@ export interface BoardPage {
   id: string;
   name: string;
   theme: PageTheme;
-  /** `board` (normal pano) veya `company` (şirket portalı). */
-  kind: "board" | "company";
+  /** `board` (normal pano), `company` (şirket portalı) veya `release` (yenilikler). */
+  kind: "board" | "company" | "release";
   createdAt: number;
 }
 

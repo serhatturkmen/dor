@@ -122,8 +122,12 @@ pub struct Settings {
     pub update_last_seen_version: String,
     /// Şirket ajanları her görev sınırında yeni bağlamla devam etsin mi?
     pub company_context_reset: bool,
+    /// Sağlayıcı seçimi: `login`, `anthropic` veya `custom`.
+    pub provider_mode: String,
     /// Seslendirmede kullanılan konuşmacı sesi (`voxcpm2`).
     pub speech_voice: String,
+    /// Seslendirmede kullanılan model (varsayılan `voxcpm2`).
+    pub speech_model: String,
 }
 
 impl Default for Settings {
@@ -154,7 +158,9 @@ impl Default for Settings {
             update_auto_check: true,
             update_last_seen_version: String::new(),
             company_context_reset: true,
+            provider_mode: String::new(),
             speech_voice: "deniz".into(),
+            speech_model: "voxcpm2".into(),
         }
     }
 }

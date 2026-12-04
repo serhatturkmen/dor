@@ -15,9 +15,11 @@ import type {
   Message,
   PermissionDecision,
   Persisted,
+  ProviderModels,
   RunnerEvent,
   Session,
   Settings,
+  SpeechCatalog,
   SpeechClip,
   TerminalResult,
   UpdateCheck,
@@ -26,7 +28,7 @@ import type {
 } from "./types";
 import type { SessionActivity } from "./sync";
 
-export const APP_VERSION = "1.0.1";
+export const APP_VERSION = "1.0.2";
 
 /**
  * Uygulama Tauri kabuğu içinde mi çalışıyor?
@@ -156,6 +158,41 @@ export const api = {
   claudeVersion: async (settings: Settings): Promise<string> => {
     if (!IS_TAURI) return "demo · 2.1.312";
     return invoke<string>("claude_version", { settings });
+  },
+
+  /** Claude Code bu makinede bulunabiliyor mu? */
+  claudeInstalled: async (settings: Settings): Promise<boolean> => {
+    if (!IS_TAURI) return true;
+    return invoke<boolean>("claude_installed", { settings });
+  },
+
+  /** Sağlayıcının `/v1/models` listesini okur. */
+  providerModels: async (settings: Settings): Promise<ProviderModels> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      return {
+        models: ["glm-5.3", "qwen3.8-flash-next", "claude-sonnet-4-5"],
+        error: "",
+      };
+    }
+    return invoke<ProviderModels>("provider_models", { settings });
+  },
+
+  /** Sağlayıcının seslendirme modeli ve konuşmacı kataloğunu okur. */
+  speechCatalog: async (settings: Settings): Promise<SpeechCatalog> => {
+    if (!IS_TAURI) {
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      return {
+        models: ["voxcpm2"],
+        voices: [
+          { id: "deniz", label: "Deniz" },
+          { id: "ece", label: "Ece" },
+        ],
+        supported: true,
+        error: "",
+      };
+    }
+    return invoke<SpeechCatalog>("speech_catalog", { settings });
   },
 
   /** Claude Code kurulumunun son durumu (aşama, mesaj, günlük yolu). */

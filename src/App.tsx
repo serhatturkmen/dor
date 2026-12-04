@@ -43,7 +43,7 @@ import type { ComposerMode } from "./components/ModePicker";
 import { SessionCard } from "./components/SessionCard";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TopBar, type UpdatePhase } from "./components/TopBar";
-import { UpdateNotesDialog } from "./components/UpdateNotesDialog";
+import { ReleaseNotesPage } from "./components/ReleaseNotesPage";
 import { focusActiveTextInput, isTypingTarget } from "./focus";
 import { reconcileStatus } from "./sync";
 import { releaseFor, releasesSince, type ReleaseNote } from "./releases";
@@ -137,11 +137,12 @@ function isPortalSession(session: Session, pages: BoardPage[]): boolean {
 
 /** Terminal/sohbet kartları için normal bir pano sayfası seçer. */
 function resolveBoardPage(current: Persisted): { pageId: string; pages: BoardPage[] } {
+  const usable = (page: BoardPage) => page.kind !== "company" && page.kind !== "release";
   const active = current.pages.find((page) => page.id === current.activePage);
-  if (active && active.kind !== "company") {
+  if (active && usable(active)) {
     return { pageId: active.id, pages: current.pages };
   }
-  const existing = current.pages.find((page) => page.kind !== "company");
+  const existing = current.pages.find(usable);
   if (existing) return { pageId: existing.id, pages: current.pages };
   const created: BoardPage = {
     id: newPageId(),
@@ -383,19 +384,25 @@ export default function App() {
     }
   }, [showToast]);
 
-  /** Yenilikler penceresi kapatıldığında görülen sürümü damgala. */
+  /** Yenilikler sayfası kapatıldığında görülen sürümü damgala ve sayfayı kaldır. */
   const dismissReleaseNotes = useCallback(() => {
     const version = releaseNotes?.version;
     setReleaseNotes(null);
-    if (!version) return;
-    setState((prev) =>
-      prev
-        ? {
-            ...prev,
-            settings: { ...prev.settings, updateLastSeenVersion: version },
-          }
-        : prev,
-    );
+    setState((prev) => {
+      if (!prev) return prev;
+      const pages = prev.pages.filter((page) => page.kind !== "release");
+      const activePage = pages.some((page) => page.id === prev.activePage)
+        ? prev.activePage
+        : pages[0]?.id ?? prev.activePage;
+      return {
+        ...prev,
+        pages,
+        activePage,
+        settings: version
+          ? { ...prev.settings, updateLastSeenVersion: version }
+          : prev.settings,
+      };
+    });
   }, [releaseNotes]);
 
   const handleUpdateClick = useCallback(() => {
@@ -695,6 +702,7 @@ export default function App() {
         // Sürüm değiştiyse yenilikler penceresini hazırla. İlk kurulumda
         // geçmiş notlar gösterilmez; çalışan sürüm sessizce damgalanır.
         let versionStamped = false;
+        let releasePageAdded = false;
         try {
           const currentVersion = (await api.appVersion()).trim();
           if (!alive) return;
@@ -712,6 +720,19 @@ export default function App() {
                 ? releaseFor(currentVersion)
                 : [];
             if (notes.length > 0) {
+              // Yenilikler kalıcı bir sayfa olarak açılır; eski bir yenilikler
+              // sayfası kalmışsa temizlenip yenisi eklenir.
+              const boardPages = normalized.pages.filter((page) => page.kind !== "release");
+              const releasePage: BoardPage = {
+                id: newPageId(),
+                name: "Yenilikler",
+                theme: nextPageTheme(boardPages),
+                kind: "release",
+                createdAt: now(),
+              };
+              normalized.pages = [...boardPages, releasePage];
+              normalized.activePage = releasePage.id;
+              releasePageAdded = true;
               setReleaseNotes({ version: currentVersion, releases: notes });
             } else if (seen !== currentVersion) {
               normalized.settings = {
@@ -747,7 +768,7 @@ export default function App() {
             before.page !== session.page
           );
         });
-        if (migrated || repaired || versionStamped) {
+        if (migrated || repaired || versionStamped || releasePageAdded) {
           api.saveState(normalized).catch((err) => console.warn("kaydetme", err));
         }
 
@@ -760,7 +781,9 @@ export default function App() {
           try {
             const found = await api.discoverSessions(loaded.settings);
             if (!alive || found.length === 0) return;
-            const page = normalized.activePage;
+            const page =
+              normalized.pages.find((item) => item.kind === "board")?.id ??
+              normalized.activePage;
             const placed: Session[] = [];
             found.slice(0, 6).forEach((item, index) => {
               const session = sessionFromDiscovered(
@@ -2265,6 +2288,7 @@ export default function App() {
   // ---- türetilen değerler ---------------------------------------------
   const currentPage = pages.find((page) => page.id === activePage) || pages[0];
   const isCompanyPage = currentPage?.kind === "company";
+  const isReleasePage = currentPage?.kind === "release";
   // Her portal sayfası yalnızca kendi çalışmasını ve ajanlarını gösterir.
   const companyRun =
     (state?.companies ?? []).find((run) => run.page === activePage) ?? null;
@@ -2334,7 +2358,15 @@ export default function App() {
       ) : null}
 
       <main className="main" ref={mainRef}>
-
+        {isReleasePage ? (
+          releaseNotes ? (
+            <ReleaseNotesPage
+              version={releaseNotes.version}
+              releases={releaseNotes.releases}
+              onClose={dismissReleaseNotes}
+            />
+          ) : null
+        ) : (
         <div
           className={`canvas theme-${currentPage?.theme ?? "violet"} ${
             settings.showGrid ? "grid" : ""
@@ -2398,7 +2430,7 @@ export default function App() {
               );
             })}
 
-          {sessions.length === 0 && !isCompanyPage ? (
+          {sessions.length === 0 && !isCompanyPage && !isReleasePage ? (
             <div className="empty-state">
               <div className="empty-card">
                 <img src="/logo.svg" alt="" className="empty-logo" />
@@ -2425,10 +2457,11 @@ export default function App() {
             </div>
           ) : null}
         </div>
+        )}
       </main>
 
-      {/* Portal sayfasında yeni Claude oturumu açılamaz; kutu gizlenir. */}
-      {isCompanyPage ? null : (
+      {/* Portal veya yenilikler sayfasında yeni Claude oturumu açılamaz. */}
+      {isCompanyPage || isReleasePage ? null : (
         <QuickComposer settings={settings} onStart={quickStart} onCwdChange={rememberCwd} />
       )}
 
@@ -2584,14 +2617,6 @@ export default function App() {
           loading={discoverLoading}
           onClose={() => setModal(null)}
           onImport={importSessions}
-        />
-      ) : null}
-
-      {releaseNotes ? (
-        <UpdateNotesDialog
-          version={releaseNotes.version}
-          releases={releaseNotes.releases}
-          onClose={dismissReleaseNotes}
         />
       ) : null}
 

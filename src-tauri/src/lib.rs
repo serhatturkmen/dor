@@ -3,6 +3,7 @@ mod commands;
 mod company;
 mod model;
 mod platform;
+mod provider;
 mod speech;
 mod store;
 mod update;
@@ -90,6 +91,8 @@ pub fn run() {
             commands::terminal_run,
             commands::terminal_kill,
             commands::speak_text,
+            commands::speech_catalog,
+            commands::provider_models,
             commands::save_audio,
             commands::app_version,
             commands::update_check,

@@ -411,7 +411,12 @@ export function SessionCard({
                 {moveOpen ? (
                   <div className="menu-pages">
                     {pages
-                      .filter((page) => page.id !== session.page && page.kind !== "company")
+                      .filter(
+                        (page) =>
+                          page.id !== session.page &&
+                          page.kind !== "company" &&
+                          page.kind !== "release",
+                      )
                       .map((page) => (
                         <button
                           key={page.id}
