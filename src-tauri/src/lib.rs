@@ -4,6 +4,7 @@ mod company;
 mod model;
 mod platform;
 mod provider;
+mod secrets;
 mod speech;
 mod store;
 mod update;

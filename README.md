@@ -311,7 +311,10 @@ Claude Code, `ANTHROPIC_*` ortam değişkenleriyle başka bir sağlayıcıya yö
 
 Hazır ayarlar alanları doldurur (Claude oturumu, Anthropic API anahtarı veya Custom LLM API); **Kaydet**'e basmadan etkinleşmez. Boş bırakılan alan Claude Code'un kendi varsayılanını kullanır. Ek/özel değişkenler aynı sekmedeki JSON alanından girilebilir.
 
-Değişkenler her mesajda yeni başlatılan `claude` sürecine ve *Terminalde sürdür* ile açılan terminale aktarılır. Belirteç `state.json` içinde düz metin saklanır; dosya izni `600`'dür.
+Değişkenler her mesajda yeni başlatılan `claude` sürecine ve *Terminalde sürdür* ile açılan terminale aktarılır. 
+Belirteçler (`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` ve güncelleme için GitHub belirteci) `state.json` içinde değil, işletim sisteminin parola deposunda saklanır: Windows'ta **Credential Manager**, Linux'ta **Secret Service** (GNOME Keyring / KWallet), macOS'ta **Keychain** (hizmet adı `dev.dot.orkestraci`). Eski sürümlerden kalan düz metin belirteçler ilk kayıtta depoya taşınır ve dosyadan silinir. Parola deposu kullanılamıyorsa (ör. Secret Service çalışmayan bir Linux oturumu) belirteç `state.json` içinde kalır; dosya izni `600`'dür.
+
+> Depoya taşındıktan sonra uygulamanın daha eski bir sürümüne dönülürse belirteçler görünmez; Ayarlar → Sağlayıcı'dan yeniden girilmesi gerekir.
 
 ### Geçmiş
 
@@ -327,9 +330,15 @@ Sağlayıcı **Custom LLM API** ise (`ANTHROPIC_BASE_URL` uyumlu sunucuyu göste
 
 | Ne | Yer |
 |---|---|
-| Uygulama durumu (kartlar, ayarlar) | `~\.config\dot-orkestraci\state.json` (Windows: `%APPDATA%\dot-orkestraci\state.json`) |
+| Uygulama durumu (kartlar, ayarlar) | `~/.config/dot-orkestraci/state.json` (Windows: `%APPDATA%\dot-orkestraci\state.json`) |
+| API belirteçleri | İşletim sisteminin parola deposu, hizmet adı `dev.dot.orkestraci` (`DOT_ORKESTRACI_CONFIG` ile ayrı klasör kullanılıyorsa `dev.dot.orkestraci:<klasör>`) |
 | Claude transkriptleri | `~/.claude/projects/` |
 | Ortam değişkeni ile geçersiz kılma | `DOT_ORKESTRACI_CONFIG`, `DOT_CLAUDE_PROJECTS_DIR`, `CLAUDE_BIN` |
+
+## Güvenlik
+
+- **İçerik Güvenlik Politikası (CSP):** Arayüz yalnızca uygulamanın kendi betiklerini çalıştırır (`script-src 'self'`); dış adreslere bağlantı, gömülü çerçeve ve eklenti yüklenmez. Ağ istekleri yalnızca Rust tarafında yapılır. Geliştirme modunda (`npm run app`) Vite'ın anlık yenilemesi için CSP uygulanmaz.
+- **Belirteçler** işletim sisteminin parola deposunda tutulur (bkz. *Farklı AI sağlayıcısı*).
 
 ## Güncelleme
 

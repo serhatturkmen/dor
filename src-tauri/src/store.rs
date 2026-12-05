@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::model::Persisted;
+use crate::secrets;
 
 /// Kullanıcının ana klasörünü döndürür.
 ///
@@ -127,10 +128,12 @@ pub fn restore_backup_if_missing() -> bool {
 }
 
 pub fn load() -> Persisted {
-    match fs::read_to_string(state_path()) {
+    let mut state = match fs::read_to_string(state_path()) {
         Ok(text) => serde_json::from_str::<Persisted>(&text).unwrap_or_default(),
         Err(_) => Persisted::default(),
-    }
+    };
+    secrets::fill_from_store(&mut state, &secrets::OsKeyring);
+    state
 }
 
 pub fn save(state: &Persisted) -> Result<(), String> {
@@ -138,10 +141,12 @@ pub fn save(state: &Persisted) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let text = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
+    // Belirteçler parola deposuna yazılır; depo yoksa dosyada kalır.
+    let disk = secrets::strip_for_disk(state, &secrets::OsKeyring);
+    let text = serde_json::to_string_pretty(&disk).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    // Sağlayıcı belirteçleri düz metin saklandığı için dosyayı yalnızca sahibine aç.
+    // Parola deposu yoksa belirteçler dosyada kalabilir; dosyayı yalnızca sahibine aç.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
