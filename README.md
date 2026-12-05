@@ -25,28 +25,45 @@ Dot Orkestraci Robot
 - **İçe aktarma** — `~/.claude/projects` altındaki mevcut oturumlar taranıp panoya eklenebilir.
 - **Silme** — kart menüsünden ya da sohbet penceresindeki çöp kutusundan: *Sadece panodan kaldır* (geçmiş korunur) veya *Geçmişiyle birlikte sil* (transkript dosyası da silinir, onay ister). Kartın sağ üstündeki çöp kutusu da onay penceresini açar.
 - **Güvenli otomatik güncelleme** — uygulama açılışta veya ↻ düğmesiyle yeni sürümü kontrol eder. Paketler bu depodaki **public GitHub Release'lerinden** gelir; istemci hiçbir GitHub token'ı taşımaz. Tauri dijital imzası ve SHA-256 ile doğrulanır, indirme yüzdesi gösterilir ve kurulum sonrası uygulama yeniden başlar. Ayrıntı: [`docs/updates.md`](docs/updates.md).
-- **Türkçe arayüz**, koyu/açık tema.
+- **6 dilde arayüz** (Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Rusça), koyu/açık tema.
 
 ## Kurulum
 
-### Hazır paket (.deb)
+Hazır paketler [Releases](https://github.com/serhatturkmen/dor/releases/latest) sayfasındadır. Aşağıdaki dosya adlarında `<sürüm>` yerine güncel sürümü (ör. `1.0.6`) yaz.
 
-En kolay yol, [Releases](https://github.com/serhatturkmen/dor/releases/latest) sayfasındaki `.deb` paketini indirip kurmaktır:
+| Platform | Dosya | Not |
+|---|---|---|
+| Windows (önerilen) | `Dot.Orkestraci.Robot_<sürüm>_x64-setup.exe` | NSIS kurulum sihirbazı |
+| Windows (kurumsal) | `Dot.Orkestraci.Robot_<sürüm>_x64_en-US.msi` | MSI paketi |
+| Debian / Ubuntu | `Dot.Orkestraci.Robot_<sürüm>_amd64.deb` | `apt` ile kurulur |
+| Diğer Linux dağıtımları | `Dot.Orkestraci.Robot_<sürüm>_amd64.AppImage` | Kurulum gerektirmez |
+
+Her sürümde `SHA256SUMS.txt` bulunur; indirdiğin dosyayı bununla doğrulayabilirsin. Kurulumdan sonra uygulama yeni sürümleri kendisi indirip kurar (bkz. [Güncelleme](#güncelleme)).
+
+### Windows
+
+1. `…_x64-setup.exe` dosyasını indirip çalıştır.
+2. Paket kod imzalı değilse Windows SmartScreen "Windows bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi → Yine de çalıştır**.
+3. Kurulum bitince Başlat menüsünden **Dot Orkestraci Robot**'u aç.
+
+Kaldırmak için **Ayarlar → Uygulamalar → Yüklü uygulamalar** içinden *Dot Orkestraci Robot*'u kaldır. Kartlar ve ayarlar `%APPDATA%\dot-orkestraci` altında kalır; tamamen temizlemek için bu klasörü de sil. Belirteçler Windows Kimlik Bilgileri Yöneticisi'nde `dev.dot.orkestraci` adıyla durur.
+
+### Debian / Ubuntu (.deb)
 
 ```bash
-sudo apt install "./Dot Orkestraci Robot_1.0.0_amd64.deb"
+sudo apt install "./Dot.Orkestraci.Robot_<sürüm>_amd64.deb"
 ```
 
 Depoyu kendin derlediysen oluşan paketle de kurabilirsin:
 
 ```bash
-sudo apt install "./src-tauri/target/release/bundle/deb/Dot Orkestraci Robot_1.0.0_amd64.deb"
+sudo apt install ./src-tauri/target/release/bundle/deb/*.deb
 ```
 
 `apt` yerine `dpkg` kullanacaksan eksik bağımlılıkları da tamamla:
 
 ```bash
-sudo dpkg -i "src-tauri/target/release/bundle/deb/Dot Orkestraci Robot_1.0.0_amd64.deb"
+sudo dpkg -i ./src-tauri/target/release/bundle/deb/*.deb
 sudo apt -f install
 ```
 
@@ -72,7 +89,16 @@ Kaldırmak için:
 sudo apt remove dot-orkestraci-robot
 ```
 
-Kartlar ve ayarlar `~\.config\dot-orkestraci\` altında (Windows: `%APPDATA%\dot-orkestraci`) kalır; tamamen temizlemek için bu klasörü de sil.
+Kartlar ve ayarlar `~/.config/dot-orkestraci/` altında kalır; tamamen temizlemek için bu klasörü de sil.
+
+### AppImage
+
+```bash
+chmod +x Dot.Orkestraci.Robot_<sürüm>_amd64.AppImage
+./Dot.Orkestraci.Robot_<sürüm>_amd64.AppImage
+```
+
+AppImage çalıştırmak için sistemde `libfuse2` gerekebilir (`sudo apt install libfuse2`).
 
 ### Kaynaktan çalıştırma
 
@@ -147,7 +173,7 @@ Ayarlar → **Genel** → *Çalıştırılabilir dosya yolu* alanına bu betiği
 
 ```bash
 npm run build          # ön yüzü derle
-npm run app:build      # .deb (Linux) veya NSIS .exe (Windows) üretir
+npm run app:build      # .deb (Linux) veya NSIS .exe (Windows) üretir (imzasız, yerel kullanım için)
 npm run icons          # assets/logo.svg'den uygulama simgelerini yeniden üret
 ```
 
@@ -155,17 +181,14 @@ AppImage da istersen `src-tauri/tauri.conf.json` içindeki `bundle.targets` alan
 
 ### Windows derleme / paketleme
 
-Windows'ta NSIS kurulum paketi (`*.exe`) oluşturmak için:
+Gereksinimler: Node.js ≥ 20, Rust (stable, MSVC araç zinciri) ve Visual Studio C++ Build Tools. WebView2 Windows 10/11'de hazır gelir. NSIS'i Tauri derleme sırasında kendisi indirir.
 
 ```powershell
-# NSIS yükü (sadece CI/release ortamında)
-choco install nsis --yes
-
-# Tauri NSIS derleme
-npm run tauri:build
+npm install
+npm run app:build
 ```
 
-Oluşan kurulum dosyaları: `src-tauri/target/release/bundle/nsis/*.exe`
+Oluşan kurulum dosyası: `src-tauri/target/release/bundle/nsis/*-setup.exe`. Release'teki imzalı paketleri (NSIS + MSI) CI üretir; bkz. [Sürüm yayınlama](#sürüm-yayınlama).
 
 ## Nasıl çalışıyor?
 
@@ -285,8 +308,9 @@ satra indirilir, çıktısı 400 karakterle sınırlanır.
 
 Oturum durumu yalnızca uygulamanın gördüğü olaylardan değil, gerçek Claude
 oturumundan da okunur. `session_activity` komutu her kart için transkriptin son
-değişiklik zamanını, son kaydın türünü (`user` / `assistant`) ve `/proc`
-üzerinden o oturum kimliğiyle çalışan `claude` sürecini döndürür. Arayüz bunu
+değişiklik zamanını, son kaydın türünü (`user` / `assistant`) ve (Linux'ta
+`/proc` üzerinden) o oturum kimliğiyle çalışan `claude` sürecini döndürür.
+Windows'ta dış süreç taraması yapılmaz; durum transkriptten hesaplanır. Arayüz bunu
 5 saniyede bir yoklar ve `reconcileStatus` ile kart durumunu düzeltir:
 
 - Uygulama içinde çalışan süreç varsa kart **ÇALIŞIYOR** olur.
@@ -375,10 +399,10 @@ Sağ üstteki buton (Ayarlar'ın solunda) **pencere açmadan** güncelleme akı�
 ### Sürüm yayınlama
 
 ```bash
-npm run version:bump 1.0.0    # beş dosyadaki sürümü birlikte günceller
-# src/releases.ts içine 1.0.0 kaydını ekle
-git add -A && git commit -m "Sürüm 1.0.0"
-npm run release                # v1.0.0 etiketini push eder
+npm run version:bump 1.0.7    # beş dosyadaki sürümü birlikte günceller
+# src/releases.ts içine 1.0.7 kaydını ekle
+git add -A && git commit -m "Sürüm 1.0.7"
+npm run release                # v1.0.7 etiketini push eder
 ```
 
 `npm run release` yalnızca etiketi oluşturup push eder. CI imzalı `AppImage`,
