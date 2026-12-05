@@ -28,6 +28,15 @@ sha2 = "0.10"
 url = "2"
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 
+# Windows'ta terminalde çalışan `claude` süreçlerinin komut satırlarını okumak için.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = [
+    "Wdk_System_Threading",
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+] }
+
 [profile.release]
 codegen-units = 1
 lto = true
