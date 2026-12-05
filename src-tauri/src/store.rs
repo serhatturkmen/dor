@@ -47,7 +47,7 @@ pub fn expand(path: &str) -> PathBuf {
     // Uzun adlar önce değiştirilsin: `$HOME` yerine `$HOMEDRIVE` gibi bir
     // değişkenin erken eşleşmesi yolu bozabilir.
     let mut vars: Vec<(String, String)> = std::env::vars().collect();
-    vars.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    vars.sort_by_key(|(key, _)| std::cmp::Reverse(key.len()));
     for (key, value) in vars {
         out = out.replace(&format!("${{{}}}", key), &value);
         out = out.replace(&format!("${}", key), &value);

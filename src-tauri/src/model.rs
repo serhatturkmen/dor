@@ -177,7 +177,10 @@ pub struct WindowGeom {
 
 impl Default for WindowGeom {
     fn default() -> Self {
-        Self { width: 1480.0, height: 940.0 }
+        Self {
+            width: 1480.0,
+            height: 940.0,
+        }
     }
 }
 

@@ -11,8 +11,7 @@ use crate::store;
 /// Windows'ta kurulum, uygulama kapandıktan sonra çalışacak şekilde
 /// zamanlandığında yeniden başlatmanın iki kez tetiklenmesini engeller.
 #[cfg(windows)]
-static PENDING_INSTALL: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static PENDING_INSTALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 // ---------------------------------------------------------------------------
 //  GitHub tabanlı güncelleme
@@ -157,7 +156,11 @@ fn run_in(
     } else {
         let stderr = String::from_utf8_lossy(&out.stderr);
         let stdout = String::from_utf8_lossy(&out.stdout);
-        let message = if stderr.trim().is_empty() { stdout } else { stderr };
+        let message = if stderr.trim().is_empty() {
+            stdout
+        } else {
+            stderr
+        };
         Err(tail(&message, 600))
     }
 }
@@ -258,10 +261,8 @@ fn github_slug(url: &str) -> Option<String> {
         rest
     } else if let Some(rest) = cleaned.strip_prefix("https://github.com/") {
         rest
-    } else if let Some(rest) = cleaned.strip_prefix("http://github.com/") {
-        rest
     } else {
-        return None;
+        cleaned.strip_prefix("http://github.com/")?
     };
     let parts: Vec<&str> = rest
         .trim_start_matches('/')
@@ -385,7 +386,11 @@ fn fetch_branch(dir: &Path, settings: &Settings, branch: &str) -> Result<(), Str
         }
         let stderr = String::from_utf8_lossy(&out.stderr);
         let stdout = String::from_utf8_lossy(&out.stdout);
-        let message = if stderr.trim().is_empty() { stdout } else { stderr };
+        let message = if stderr.trim().is_empty() {
+            stdout
+        } else {
+            stderr
+        };
         return Err(tail(&message, 600));
     }
 
@@ -474,8 +479,8 @@ fn git_info(settings: &Settings) -> GitInfo {
     info.branch = branch.clone();
     let remote_ref = format!("origin/{branch}");
 
-    info.latest_commit = git(&dir, &["log", "-1", "--format=%s", remote_ref.as_str()])
-        .unwrap_or_default();
+    info.latest_commit =
+        git(&dir, &["log", "-1", "--format=%s", remote_ref.as_str()]).unwrap_or_default();
 
     if let Ok(counts) = git(
         &dir,
@@ -487,13 +492,18 @@ fn git_info(settings: &Settings) -> GitInfo {
         ],
     ) {
         let mut parts = counts.split_whitespace();
-        info.ahead = parts.next().and_then(|value| value.parse().ok()).unwrap_or(0);
-        info.behind = parts.next().and_then(|value| value.parse().ok()).unwrap_or(0);
+        info.ahead = parts
+            .next()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        info.behind = parts
+            .next()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
     }
 
     info
 }
-
 
 // ---------------------------------------------------------------------------
 //  Kontrol
@@ -516,7 +526,8 @@ pub fn check(settings: &Settings) -> UpdateCheck {
         // Güvenli sunucu modu `commands::update_check` içinde Tauri updater
         // eklentisiyle yürütülür. Buraya yalnızca kapalı mod gelir.
         result.error =
-            "Güvenli güncelleme için güncelleme sunucusu kullanılmalı (Ayarlar → Güncelleme)".into();
+            "Güvenli güncelleme için güncelleme sunucusu kullanılmalı (Ayarlar → Güncelleme)"
+                .into();
         return result;
     }
 
@@ -539,7 +550,10 @@ pub fn check(settings: &Settings) -> UpdateCheck {
     result.notes = if !info.error.is_empty() {
         info.error.clone()
     } else if info.behind > 0 {
-        let mut note = format!("origin/{} dalında {} yeni commit var", info.branch, info.behind);
+        let mut note = format!(
+            "origin/{} dalında {} yeni commit var",
+            info.branch, info.behind
+        );
         if !info.latest_commit.is_empty() {
             note.push_str(&format!(" · son: {}", info.latest_commit));
         }
@@ -577,7 +591,9 @@ pub fn git_pull(settings: &Settings) -> Result<String, String> {
         ));
     }
     if info.dirty {
-        return Err("Çalışma ağacında kaydedilmemiş değişiklikler var; önce commit/stash yap".into());
+        return Err(
+            "Çalışma ağacında kaydedilmemiş değişiklikler var; önce commit/stash yap".into(),
+        );
     }
 
     let dir = PathBuf::from(&info.dir);
@@ -720,8 +736,7 @@ fn strip_verbatim(text: &str) -> String {
 fn schedule_windows_install(path: &Path) -> Result<String, String> {
     use std::sync::atomic::Ordering;
 
-    let exe = std::env::current_exe()
-        .map_err(|err| format!("Uygulama yolu bulunamadı: {err}"))?;
+    let exe = std::env::current_exe().map_err(|err| format!("Uygulama yolu bulunamadı: {err}"))?;
     let exe = strip_verbatim(&exe.to_string_lossy());
     let installer = strip_verbatim(&path.to_string_lossy());
 
@@ -787,7 +802,9 @@ fn newest_windows_installer(dir: &Path) -> Result<PathBuf, String> {
 pub fn build_install(settings: &Settings) -> Result<String, String> {
     let dir = repo_dir(settings);
     if work_tree_root(&dir).is_none() {
-        return Err("Git deposu bulunamadı. Ayarlar → Güncelleme bölümünden depo klasörünü seç.".into());
+        return Err(
+            "Git deposu bulunamadı. Ayarlar → Güncelleme bölümünden depo klasörünü seç.".into(),
+        );
     }
     // Not: derleme, çalışma ağacındaki kaydedilmemiş değişiklikleri de içerir.
     // Çekme işlemi ise kirli ağaçta reddedilir (git_pull).
@@ -827,7 +844,11 @@ fn run_build(dir: &Path) -> Result<(), String> {
     }
     let stderr = String::from_utf8_lossy(&out.stderr);
     let stdout = String::from_utf8_lossy(&out.stdout);
-    let message = if stderr.trim().is_empty() { stdout } else { stderr };
+    let message = if stderr.trim().is_empty() {
+        stdout
+    } else {
+        stderr
+    };
     Err(tail(&message, 1200))
 }
 
@@ -835,7 +856,9 @@ fn run_build(dir: &Path) -> Result<(), String> {
 pub fn build_install(settings: &Settings) -> Result<String, String> {
     let dir = repo_dir(settings);
     if work_tree_root(&dir).is_none() {
-        return Err("Git deposu bulunamadı. Ayarlar → Güncelleme bölümünden depo klasörünü seç.".into());
+        return Err(
+            "Git deposu bulunamadı. Ayarlar → Güncelleme bölümünden depo klasörünü seç.".into(),
+        );
     }
     // Not: derleme, çalışma ağacındaki kaydedilmemiş değişiklikleri de içerir.
     // Çekme işlemi ise kirli ağaçta reddedilir (git_pull).
@@ -871,7 +894,10 @@ pub fn schedule_restart() -> Result<(), String> {
 
     Command::new("sh")
         .arg("-c")
-        .arg(format!("sleep 1; exec {} >/dev/null 2>&1", shell_quote(exe)))
+        .arg(format!(
+            "sleep 1; exec {} >/dev/null 2>&1",
+            shell_quote(exe)
+        ))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -892,8 +918,7 @@ pub fn schedule_restart() -> Result<(), String> {
         return Ok(());
     }
 
-    let exe = std::env::current_exe()
-        .map_err(|err| format!("Uygulama yolu bulunamadı: {err}"))?;
+    let exe = std::env::current_exe().map_err(|err| format!("Uygulama yolu bulunamadı: {err}"))?;
     let exe = strip_verbatim(&exe.to_string_lossy());
     let script = format!(
         "Start-Sleep -Seconds 1; Start-Process -FilePath '{}'",
@@ -921,9 +946,7 @@ pub fn apply(settings: &Settings) -> Result<String, String> {
         return Err("Güncelleme kaynağı kapalı (Ayarlar → Güncelleme)".into());
     }
     if mode != "git" {
-        return Err(
-            "Güvenli güncelleme akışı güncelleme sunucusu üzerinden yürütülür".into(),
-        );
+        return Err("Güvenli güncelleme akışı güncelleme sunucusu üzerinden yürütülür".into());
     }
 
     store::backup_state();
@@ -1002,8 +1025,10 @@ mod tests {
 
     #[test]
     fn off_mode_reports_disabled() {
-        let mut settings = Settings::default();
-        settings.update_mode = "off".into();
+        let settings = Settings {
+            update_mode: "off".into(),
+            ..Settings::default()
+        };
         let result = check(&settings);
         assert_eq!(result.mode, "off");
         assert!(result.error.contains("kapalı"));
@@ -1031,10 +1056,12 @@ mod tests {
         let Ok(dir) = std::env::var("DOT_DOR_REPO") else {
             return;
         };
-        let mut settings = Settings::default();
-        settings.update_git_dir = dir;
-        settings.update_git_branch = "master".into();
-        settings.update_git_token = "ghp_invalid_token_for_test".into();
+        let settings = Settings {
+            update_git_dir: dir,
+            update_git_branch: "master".into(),
+            update_git_token: "ghp_invalid_token_for_test".into(),
+            ..Settings::default()
+        };
         let result = check(&settings);
         println!("error={}", result.error);
         assert!(!result.error.is_empty());
@@ -1072,9 +1099,11 @@ mod tests {
         let Ok(dir) = std::env::var("DOT_DOR_REPO") else {
             return;
         };
-        let mut settings = Settings::default();
-        settings.update_git_dir = dir;
-        settings.update_git_branch = "main".into(); // master'a geri düşmeli
+        let settings = Settings {
+            update_git_dir: dir,
+            update_git_branch: "main".into(), // master'a geri düşmeli
+            ..Settings::default()
+        };
         let result = check(&settings);
         println!(
             "mode={} available={} latest={} error={}",

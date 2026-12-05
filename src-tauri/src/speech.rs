@@ -38,8 +38,7 @@ fn credentials(settings: &Settings) -> Result<(String, String), String> {
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
         .ok_or_else(|| {
-            "Seslendirme için sağlayıcı belirteci (ANTHROPIC_AUTH_TOKEN) tanımlı değil."
-                .to_string()
+            "Seslendirme için sağlayıcı belirteci (ANTHROPIC_AUTH_TOKEN) tanımlı değil.".to_string()
         })?;
     Ok((base.to_string(), token.to_string()))
 }
@@ -62,9 +61,17 @@ fn speech_url(base: &str) -> String {
 /// Ses isteğinin JSON gövdesini kurar; seçili model/ses boşsa varsayılana düşer.
 fn speech_body(settings: &Settings, input: &str) -> String {
     let model = settings.speech_model.trim();
-    let model = if model.is_empty() { DEFAULT_TTS_MODEL } else { model };
+    let model = if model.is_empty() {
+        DEFAULT_TTS_MODEL
+    } else {
+        model
+    };
     let voice = settings.speech_voice.trim();
-    let voice = if voice.is_empty() { DEFAULT_VOICE } else { voice };
+    let voice = if voice.is_empty() {
+        DEFAULT_VOICE
+    } else {
+        voice
+    };
     json!({
         "model": model,
         "input": input,
@@ -79,8 +86,7 @@ fn escape_curl(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace('\n', "")
-        .replace('\r', "")
+        .replace(['\n', '\r'], "")
 }
 
 /// Tek seferlik çalışma klasörü (0600 dosyalarla).
@@ -238,8 +244,7 @@ pub fn save_audio(path: &str, data_base64: &str) -> Result<(), String> {
 // ---------------------------------------------------------------------------
 //  Base64 (harici bağımlılık yok)
 // ---------------------------------------------------------------------------
-const B64_ALPHABET: &[u8; 64] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const B64_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 fn base64_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -336,8 +341,10 @@ mod tests {
 
     #[test]
     fn speech_body_uses_selected_model() {
-        let mut settings = Settings::default();
-        settings.speech_model = "tts-1".to_string();
+        let settings = Settings {
+            speech_model: "tts-1".to_string(),
+            ..Settings::default()
+        };
         let body: serde_json::Value =
             serde_json::from_str(&speech_body(&settings, "Merhaba")).unwrap();
         assert_eq!(body["model"], "tts-1");
@@ -345,8 +352,10 @@ mod tests {
 
     #[test]
     fn speech_body_falls_back_to_default_voice() {
-        let mut settings = Settings::default();
-        settings.speech_voice = "  ".to_string();
+        let settings = Settings {
+            speech_voice: "  ".to_string(),
+            ..Settings::default()
+        };
         let body: serde_json::Value =
             serde_json::from_str(&speech_body(&settings, "Merhaba")).unwrap();
         assert_eq!(body["voice"], DEFAULT_VOICE);

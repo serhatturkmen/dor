@@ -3,11 +3,11 @@ use tauri::State;
 
 use crate::claude;
 use crate::company;
-use crate::provider::{self, ProviderModels, SpeechCatalog};
 use crate::model::{
     DiscoveredSession, Message, Persisted, Session, SessionActivity, Settings, TerminalResult,
     UsageSnapshot,
 };
+use crate::provider::{self, ProviderModels, SpeechCatalog};
 use crate::speech::{self, SpeechClip};
 use crate::store;
 use crate::update::{self, UpdateCheck};

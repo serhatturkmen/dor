@@ -337,8 +337,7 @@ pub async fn check(
 /// Windows'ta eklenti kurulumu başlatıp uygulamayı kapatır. Linux'ta kurulum
 /// tamamlanır; yeni sürümün açılması için arayüz `app_restart` çağırır.
 pub async fn install(app: &AppHandle, settings: &Settings) -> Result<String, String> {
-    let Some((update, meta)) = checked_update(app, settings, DOWNLOAD_TIMEOUT).await?
-    else {
+    let Some((update, meta)) = checked_update(app, settings, DOWNLOAD_TIMEOUT).await? else {
         return Ok(format!(
             "Zaten güncel: v{}. Güncelleme kurulmadı.",
             update_current_version()
@@ -437,7 +436,9 @@ mod tests {
 
     #[test]
     fn https_is_required_outside_debug() {
-        let url = Url::parse("https://github.com/serhatturkmen/dor/releases/download/v1.0.21/file.exe").unwrap();
+        let url =
+            Url::parse("https://github.com/serhatturkmen/dor/releases/download/v1.0.21/file.exe")
+                .unwrap();
         assert!(is_secure_download(&url));
         let plain = Url::parse("http://example.com/file.exe").unwrap();
         assert!(!is_secure_download(&plain));
@@ -447,8 +448,12 @@ mod tests {
 
     #[test]
     fn download_url_must_be_secure() {
-        assert!(is_secure_download(&Url::parse("https://example.com/file.msi").unwrap()));
-        assert!(!is_secure_download(&Url::parse("http://example.com/file.msi").unwrap()));
+        assert!(is_secure_download(
+            &Url::parse("https://example.com/file.msi").unwrap()
+        ));
+        assert!(!is_secure_download(
+            &Url::parse("http://example.com/file.msi").unwrap()
+        ));
     }
 
     #[test]

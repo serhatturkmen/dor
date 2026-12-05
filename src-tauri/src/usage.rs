@@ -152,7 +152,9 @@ pub fn snapshot(cache: &UsageCache, settings: &Settings) -> UsageSnapshot {
                     guard
                         .files
                         .get(&key)
-                        .filter(|entry| entry.mtime == mtime && entry.size == size && entry.day == today)
+                        .filter(|entry| {
+                            entry.mtime == mtime && entry.size == size && entry.day == today
+                        })
                         .cloned()
                 });
 
@@ -290,8 +292,7 @@ fn escape_curl(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace('\n', "")
-        .replace('\r', "")
+        .replace(['\n', '\r'], "")
 }
 
 fn fetch_evren_quota(base: &str, token: &str) -> Quota {
@@ -402,7 +403,11 @@ fn header_value<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-fn json_entries(value: &Value, numbers: &mut Vec<(String, u64)>, strings: &mut Vec<(String, String)>) {
+fn json_entries(
+    value: &Value,
+    numbers: &mut Vec<(String, u64)>,
+    strings: &mut Vec<(String, String)>,
+) {
     match value {
         Value::Object(map) => {
             for (key, item) in map {
@@ -511,14 +516,16 @@ fn quota_reset_string(value: &Value) -> String {
             return text.clone();
         }
     }
-    if let Some((_, text)) = strings.iter().find(|(key, _)| {
-        key.contains("reset") || key.contains("renew") || key.contains("expire")
-    }) {
+    if let Some((_, text)) = strings
+        .iter()
+        .find(|(key, _)| key.contains("reset") || key.contains("renew") || key.contains("expire"))
+    {
         return text.clone();
     }
-    if let Some((_, stamp)) = numbers.iter().find(|(key, _)| {
-        key.contains("reset") || key.contains("renew") || key.contains("expire")
-    }) {
+    if let Some((_, stamp)) = numbers
+        .iter()
+        .find(|(key, _)| key.contains("reset") || key.contains("renew") || key.contains("expire"))
+    {
         return format_epoch(*stamp);
     }
     String::new()
@@ -529,7 +536,11 @@ fn format_epoch(stamp: u64) -> String {
     if stamp < 1_000_000_000 {
         return String::new();
     }
-    let secs = if stamp > 10_000_000_000 { stamp / 1000 } else { stamp };
+    let secs = if stamp > 10_000_000_000 {
+        stamp / 1000
+    } else {
+        stamp
+    };
     if let Some(dt) = chrono::DateTime::from_timestamp(secs as i64, 0) {
         dt.with_timezone(&chrono::Local)
             .format("%Y-%m-%d %H:%M")

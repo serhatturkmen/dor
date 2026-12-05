@@ -47,7 +47,7 @@ pub fn slugify(text: &str) -> String {
     }
 }
 
-fn unique_dir(root: &PathBuf, slug: &str) -> PathBuf {
+fn unique_dir(root: &Path, slug: &str) -> PathBuf {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let mut candidate = root.join(format!("{slug}-{stamp}"));
     let mut index = 2;
@@ -172,7 +172,10 @@ mod tests {
 
     #[test]
     fn slugify_turkish_text() {
-        assert_eq!(slugify("Kafe Sipariş Uygulaması"), "kafe-siparis-uygulamasi");
+        assert_eq!(
+            slugify("Kafe Sipariş Uygulaması"),
+            "kafe-siparis-uygulamasi"
+        );
         assert_eq!(slugify("  "), "yeni-proje");
         assert_eq!(slugify("AI/ML paneli!"), "ai-ml-paneli");
     }

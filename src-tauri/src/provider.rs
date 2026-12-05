@@ -39,8 +39,7 @@ fn escape_curl(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace('\n', "")
-        .replace('\r', "")
+        .replace(['\n', '\r'], "")
 }
 
 fn normalize_base(base: &str) -> String {
@@ -63,9 +62,7 @@ fn credentials(settings: &Settings) -> Result<(String, String), String> {
     let base = match raw_base {
         Some(base) => base.to_string(),
         None if settings.provider_mode == "anthropic" => "https://api.anthropic.com".to_string(),
-        None => {
-            return Err("Sağlayıcı API adresi (ANTHROPIC_BASE_URL) tanımlı değil.".to_string())
-        }
+        None => return Err("Sağlayıcı API adresi (ANTHROPIC_BASE_URL) tanımlı değil.".to_string()),
     };
     let token = env
         .get("ANTHROPIC_AUTH_TOKEN")
@@ -370,10 +367,9 @@ mod tests {
 
     #[test]
     fn model_ids_read_openai_and_anthropic_shapes() {
-        let openai: Value = serde_json::from_str(
-            r#"{"data":[{"id":"glm-5.3"},{"id":"voxcpm2"}],"object":"list"}"#,
-        )
-        .unwrap();
+        let openai: Value =
+            serde_json::from_str(r#"{"data":[{"id":"glm-5.3"},{"id":"voxcpm2"}],"object":"list"}"#)
+                .unwrap();
         assert_eq!(model_ids(&openai), vec!["glm-5.3", "voxcpm2"]);
 
         let anthropic: Value = serde_json::from_str(

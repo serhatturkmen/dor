@@ -3,6 +3,7 @@ name: Release
 # `npm run release` etiketi push ettiğinde çalışır.
 #
 # Akış:
+#   0. CI kontrolleri (ci.yml) çalışır; başarısızsa derleme başlamaz.
 #   1. Linux (AppImage + deb) ve Windows (NSIS + MSI) paketleri imzalı olarak derlenir.
 #   2. Tauri `<paket>.sig` imzaları, `SHA256SUMS.txt` ve güncelleme manifestleri üretilir.
 #   3. Tüm dosyalar bu (public) depoya tek bir GitHub Release olarak yüklenir.
@@ -27,7 +28,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Testler, tür denetimi, clippy ve biçim denetimi geçmeden paket derlenmez.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref }}
+
   linux:
+    needs: checks
     runs-on: ubuntu-22.04
     steps:
       - name: Depoyu çek
@@ -103,6 +111,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    needs: checks
     runs-on: windows-latest
     steps:
       - name: Depoyu çek

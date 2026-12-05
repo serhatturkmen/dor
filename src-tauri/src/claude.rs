@@ -38,9 +38,7 @@ fn decode_cwd(encoded: &str) -> String {
         let mut chars = encoded.chars();
         if let (Some(drive), Some('-')) = (chars.next(), chars.next()) {
             if drive.is_ascii_alphabetic() {
-                let rest: String = chars
-                    .map(|ch| if ch == '-' { '\\' } else { ch })
-                    .collect();
+                let rest: String = chars.map(|ch| if ch == '-' { '\\' } else { ch }).collect();
                 return format!("{drive}:{rest}");
             }
         }
@@ -229,7 +227,10 @@ pub fn ensure_installed(settings: &Settings) -> Result<String, String> {
     let mut errors: Vec<String> = Vec::new();
     if let Err(err) = run_native_install() {
         errors.push(format!("resmî kurulum: {err}"));
-        set_install_phase("installing", &format!("Resmî kurulum başarısız, npm deneniyor: {err}"));
+        set_install_phase(
+            "installing",
+            &format!("Resmî kurulum başarısız, npm deneniyor: {err}"),
+        );
     }
 
     // Resmî betik başarısız olduysa (ya da kurulu yolu bulunamadıysa) npm dene.
@@ -353,7 +354,11 @@ fn apply_trust(root: &mut serde_json::Value, dir: &str) -> bool {
             .entry(key)
             .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
         if let Some(entry) = entry.as_object_mut() {
-            if entry.get("hasTrustDialogAccepted").and_then(|v| v.as_bool()) != Some(true) {
+            if entry
+                .get("hasTrustDialogAccepted")
+                .and_then(|v| v.as_bool())
+                != Some(true)
+            {
                 entry.insert(
                     "hasTrustDialogAccepted".into(),
                     serde_json::Value::Bool(true),
@@ -420,7 +425,9 @@ pub fn trust_folder(cwd: &str) -> bool {
         return is_trusted_value(&root, &dir);
     }
     if write_config(&root) {
-        install_log(&format!("onboarding: klasor guveni kullanici onayiyla yazildi ({dir})"));
+        install_log(&format!(
+            "onboarding: klasor guveni kullanici onayiyla yazildi ({dir})"
+        ));
         true
     } else {
         false
@@ -438,7 +445,10 @@ fn apply_onboarding(root: &mut serde_json::Value, cwd: &str) -> bool {
     match root.as_object_mut() {
         Some(map) => {
             if map.get("hasCompletedOnboarding").and_then(|v| v.as_bool()) != Some(true) {
-                map.insert("hasCompletedOnboarding".into(), serde_json::Value::Bool(true));
+                map.insert(
+                    "hasCompletedOnboarding".into(),
+                    serde_json::Value::Bool(true),
+                );
                 changed = true;
             }
         }
@@ -658,7 +668,10 @@ fn strip_task_notifications(text: &str) -> String {
 pub fn assistant_text(value: &Value) -> String {
     let msg = value.get("message");
     let mut texts: Vec<String> = Vec::new();
-    if let Some(blocks) = msg.and_then(|m| m.get("content")).and_then(|v| v.as_array()) {
+    if let Some(blocks) = msg
+        .and_then(|m| m.get("content"))
+        .and_then(|v| v.as_array())
+    {
         for block in blocks {
             if block.get("type").and_then(|v| v.as_str()) == Some("text") {
                 if let Some(text) = block.get("text").and_then(|v| v.as_str()) {
@@ -824,10 +837,18 @@ pub fn parse_transcript(path: &Path, limit: Option<usize>) -> Vec<Message> {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        if value.get("isSidechain").and_then(|v| v.as_bool()).unwrap_or(false) {
+        if value
+            .get("isSidechain")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
             continue;
         }
-        if value.get("isMeta").and_then(|v| v.as_bool()).unwrap_or(false) {
+        if value
+            .get("isMeta")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
             continue;
         }
         // Görev bildirimleri kullanıcı mesajı olarak yazılır ama kullanıcıya
@@ -978,7 +999,7 @@ pub fn discover(settings: &Settings) -> Vec<DiscoveredSession> {
             let mut outputs = 0u32;
 
             if let Ok(fh) = fs::File::open(&path) {
-                for line in BufReader::new(fh).lines().flatten() {
+                for line in BufReader::new(fh).lines().map_while(Result::ok) {
                     let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
                         continue;
                     };
@@ -1004,13 +1025,18 @@ pub fn discover(settings: &Settings) -> Vec<DiscoveredSession> {
                             }
                         }
                         "user" if title.is_empty() => {
-                            if value.get("isMeta").and_then(|v| v.as_bool()).unwrap_or(false) {
+                            if value
+                                .get("isMeta")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false)
+                            {
                                 continue;
                             }
                             if is_system_injected(&value) {
                                 continue;
                             }
-                            let raw = content_text(value.get("message").and_then(|m| m.get("content")));
+                            let raw =
+                                content_text(value.get("message").and_then(|m| m.get("content")));
                             let text = strip_task_notifications(&raw);
                             let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
                             if !compact.is_empty() {
@@ -1039,7 +1065,11 @@ pub fn discover(settings: &Settings) -> Vec<DiscoveredSession> {
             found.push(DiscoveredSession {
                 id: id.to_string(),
                 cwd,
-                title: if title.is_empty() { "(boş oturum)".into() } else { title },
+                title: if title.is_empty() {
+                    "(boş oturum)".into()
+                } else {
+                    title
+                },
                 model,
                 last_activity: last_ts,
                 outputs,
@@ -1048,7 +1078,11 @@ pub fn discover(settings: &Settings) -> Vec<DiscoveredSession> {
         }
     }
 
-    found.sort_by(|a, b| b.last_activity.partial_cmp(&a.last_activity).unwrap_or(std::cmp::Ordering::Equal));
+    found.sort_by(|a, b| {
+        b.last_activity
+            .partial_cmp(&a.last_activity)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     found
 }
 
@@ -1209,7 +1243,10 @@ pub fn spawn(
     // kaybolur; Claude Code yerel sınıflandırıcıya düşer. Headless oturumda
     // (`-p`) bu uyarı cevaplanamadığı için her oturumda sohbete düşer.
     // Kontrolü baştan istememek davranışı değiştirmez, yalnızca uyarıyı keser.
-    if !settings.env_extra.contains_key("CLAUDE_CODE_AUTO_MODE_SERVER") {
+    if !settings
+        .env_extra
+        .contains_key("CLAUDE_CODE_AUTO_MODE_SERVER")
+    {
         let direct = settings
             .env_extra
             .get("ANTHROPIC_BASE_URL")
@@ -1224,15 +1261,30 @@ pub fn spawn(
         Ok(child) => child,
         Err(err) => {
             let message = format!("Claude başlatılamadı ({bin}): {err}");
-            emit(&app, json!({"sessionId": session.id, "kind": "error", "text": message}));
-            emit(&app, json!({"sessionId": session.id, "kind": "exit", "code": -1}));
+            emit(
+                &app,
+                json!({"sessionId": session.id, "kind": "error", "text": message}),
+            );
+            emit(
+                &app,
+                json!({"sessionId": session.id, "kind": "exit", "code": -1}),
+            );
             return Err(message);
         }
     };
 
-    let stdout = child.stdout.take().ok_or_else(|| "stdout alınamadı".to_string())?;
-    let stderr = child.stderr.take().ok_or_else(|| "stderr alınamadı".to_string())?;
-    let mut stdin = child.stdin.take().ok_or_else(|| "stdin alınamadı".to_string())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "stdout alınamadı".to_string())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "stderr alınamadı".to_string())?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "stdin alınamadı".to_string())?;
 
     // SDK ana makinesi el sıkışması: CLI'ye kontrol protokolünü konuştuğumuzu
     // bildirir. Yanıtı (`control_response`) stdout tarafında yok sayarız.
@@ -1254,8 +1306,14 @@ pub fn spawn(
     {
         let _ = child.kill();
         let message = format!("Mesaj Claude'a iletilemedi: {err}");
-        emit(&app, json!({"sessionId": session.id, "kind": "error", "text": message}));
-        emit(&app, json!({"sessionId": session.id, "kind": "exit", "code": -1}));
+        emit(
+            &app,
+            json!({"sessionId": session.id, "kind": "error", "text": message}),
+        );
+        emit(
+            &app,
+            json!({"sessionId": session.id, "kind": "exit", "code": -1}),
+        );
         return Err(message);
     }
 
@@ -1287,7 +1345,10 @@ pub fn spawn(
                     continue;
                 }
                 let text: String = trimmed.chars().take(500).collect();
-                emit(&app, json!({"sessionId": sid, "kind": "stderr", "text": text}));
+                emit(
+                    &app,
+                    json!({"sessionId": sid, "kind": "stderr", "text": text}),
+                );
             }
         });
     }
@@ -1337,8 +1398,8 @@ pub fn spawn(
                         .unwrap_or("")
                         .to_string();
                     if is_error && !had_output && retryable_model_error(&text) {
-                        let deadline = *retry_deadline
-                            .get_or_insert_with(|| Instant::now() + RETRY_WINDOW);
+                        let deadline =
+                            *retry_deadline.get_or_insert_with(|| Instant::now() + RETRY_WINDOW);
                         let now = Instant::now();
                         if now < deadline {
                             retry_attempt += 1;
@@ -1411,7 +1472,10 @@ pub fn spawn(
                 }
             };
             drop(runner);
-            emit(&app, json!({"sessionId": sid, "kind": "exit", "code": code}));
+            emit(
+                &app,
+                json!({"sessionId": sid, "kind": "exit", "code": code}),
+            );
             if let Some(state) = app.try_state::<AppState>() {
                 if let Ok(mut map) = state.runners.lock() {
                     map.remove(&sid);
@@ -1544,7 +1608,10 @@ fn handle_stream_value(
             if let Some(c) = value.get("total_cost_usd").and_then(|v| v.as_f64()) {
                 *cost += c;
             }
-            let is_error = value.get("is_error").and_then(|v| v.as_bool()).unwrap_or(false);
+            let is_error = value
+                .get("is_error")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let text = value.get("result").and_then(|v| v.as_str()).unwrap_or("");
             emit(
                 app,
@@ -1570,12 +1637,7 @@ fn handle_stream_value(
 
 /// CLI'nin gönderdiği kontrol isteklerini işler. Araç izni istendiğinde
 /// arayüze `permission_request` olayı yayınlanır ve süreç yanıt bekler.
-fn handle_control_request(
-    app: &AppHandle,
-    sid: &str,
-    runner: &Arc<Mutex<Runner>>,
-    value: &Value,
-) {
+fn handle_control_request(app: &AppHandle, sid: &str, runner: &Arc<Mutex<Runner>>, value: &Value) {
     let request_id = value
         .get("request_id")
         .and_then(|v| v.as_str())
@@ -1585,7 +1647,10 @@ fn handle_control_request(
         return;
     }
     let request = value.get("request").cloned().unwrap_or(Value::Null);
-    let subtype = request.get("subtype").and_then(|v| v.as_str()).unwrap_or("");
+    let subtype = request
+        .get("subtype")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
 
     if subtype == "can_use_tool" {
         let tool = request
@@ -1776,10 +1841,9 @@ pub fn open_terminal(
             .arg(session_id);
         // Sağlayıcı değişkenleri terminaldeki Claude Code oturumuna da geçsin.
         apply_env(&mut cmd, env_extra);
-        return cmd
-            .spawn()
+        cmd.spawn()
             .map(|_| ())
-            .map_err(|err| format!("Terminal açılamadı: {err}"));
+            .map_err(|err| format!("Terminal açılamadı: {err}"))
     }
 
     #[cfg(not(windows))]
@@ -1852,7 +1916,7 @@ pub fn run_terminal(
             .stderr(Stdio::piped());
         platform::hide_console(&mut cmd);
         apply_env(&mut cmd, env_extra);
-        return finish_terminal(terminals, session_id, cmd);
+        finish_terminal(terminals, session_id, cmd)
     }
 
     #[cfg(not(windows))]
@@ -2247,7 +2311,9 @@ mod tests {
             "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}"
         ));
         assert!(retryable_model_error("429 Too Many Requests"));
-        assert!(retryable_model_error("Model dolu, lütfen sonra tekrar deneyin"));
+        assert!(retryable_model_error(
+            "Model dolu, lütfen sonra tekrar deneyin"
+        ));
         assert!(retryable_model_error("The model is currently at capacity"));
 
         // Kalıcı hatalar yeniden denenmemeli.
@@ -2288,8 +2354,7 @@ mod tests {
         let handle = thread::spawn(move || run_terminal(&runs, "kart", &dir, "sleep 30", &env));
 
         // Süreç kaydolana kadar kısa bir süre bekle.
-        while terminals.lock().unwrap().is_empty() && started.elapsed() < Duration::from_secs(5)
-        {
+        while terminals.lock().unwrap().is_empty() && started.elapsed() < Duration::from_secs(5) {
             thread::sleep(Duration::from_millis(20));
         }
         assert!(kill_terminal(&terminals, "kart"));
@@ -2338,7 +2403,8 @@ mod tests {
         .unwrap();
         assert_eq!(assistant_text(&normal), "Merhaba dünya");
 
-        let empty: Value = serde_json::from_str(r#"{"type":"assistant","message":{"content":[]}}"#).unwrap();
+        let empty: Value =
+            serde_json::from_str(r#"{"type":"assistant","message":{"content":[]}}"#).unwrap();
         assert_eq!(assistant_text(&empty), "");
     }
 
@@ -2436,8 +2502,10 @@ mod tests {
         fs::write(&target, "{}").unwrap();
         fs::write(&keep, "{}").unwrap();
 
-        let mut settings = Settings::default();
-        settings.projects_dir = root.to_string_lossy().to_string();
+        let settings = Settings {
+            projects_dir: root.to_string_lossy().to_string(),
+            ..Settings::default()
+        };
 
         let removed = delete_transcript("abc-123", "/tmp/demo", &settings).unwrap();
         assert!(removed, "transkript silinmeliydi");
@@ -2459,7 +2527,10 @@ mod tests {
             "ANTHROPIC_BASE_URL".to_string(),
             "https://evren-llmapi.ssyz.org.tr".to_string(),
         );
-        env.insert("ANTHROPIC_AUTH_TOKEN".to_string(), "evren_llm_test".to_string());
+        env.insert(
+            "ANTHROPIC_AUTH_TOKEN".to_string(),
+            "evren_llm_test".to_string(),
+        );
         env.insert("ANTHROPIC_MODEL".to_string(), "glm-5.3".to_string());
         env.insert(
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".to_string(),
