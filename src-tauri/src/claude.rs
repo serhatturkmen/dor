@@ -2169,6 +2169,48 @@ pub fn cleanup_stale(runners: &Runners) {
 mod tests {
     use super::*;
 
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    #[test]
+    fn classify_process_detects_headless_and_interactive() {
+        let ids: HashSet<String> = ["oturum-a", "oturum-b"]
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
+        let mut found = HashMap::new();
+
+        classify_process(
+            &mut found,
+            &ids,
+            &args(&["claude", "-p", "--resume", "oturum-a"]),
+        );
+        classify_process(&mut found, &ids, &args(&["claude", "--resume", "oturum-b"]));
+        classify_process(
+            &mut found,
+            &ids,
+            &args(&["claude", "--resume", "baska-oturum"]),
+        );
+
+        assert!(found["oturum-a"].headless && !found["oturum-a"].interactive);
+        assert!(found["oturum-b"].interactive && !found["oturum-b"].headless);
+        assert_eq!(found.len(), 2, "izlenmeyen oturum eklenmemeli");
+    }
+
+    /// Gerçek süreç taraması; süreyi ve bulunan `claude` süreçlerini yazar.
+    /// `cargo test -- --ignored external_process_scan --nocapture`
+    #[test]
+    #[ignore]
+    fn external_process_scan_timing() {
+        let ids: HashSet<String> = ["olmayan-oturum".to_string()].into_iter().collect();
+        let start = std::time::Instant::now();
+        for _ in 0..10 {
+            external_processes(&ids);
+        }
+        println!("ortalama tarama: {:?}", start.elapsed() / 10);
+    }
+
     #[test]
     fn assistant_tool_calls_extract_name_and_detail() {
         let value = serde_json::json!({
@@ -2642,27 +2684,49 @@ fn external_processes(ids: &HashSet<String>) -> HashMap<String, ExternalProcess>
             .filter(|arg| !arg.is_empty())
             .map(|arg| String::from_utf8_lossy(arg).to_string())
             .collect();
-        let Some(id) = args.iter().find(|arg| ids.contains(arg.as_str())) else {
-            continue;
-        };
-        // Headless (`-p`) süreç tur bitince çıkar; etkileşimli oturum ise
-        // kullanıcı kapatana kadar açık kalır.
-        let headless = args.iter().any(|arg| arg == "-p" || arg == "--print");
-        let state = found.entry(id.clone()).or_default();
-        if headless {
-            state.headless = true;
-        } else {
-            state.interactive = true;
-        }
+        classify_process(&mut found, ids, &args);
     }
     found
 }
 
-/// Windows'ta `/proc` bulunmadığı için dış süreç taraması yapılmaz. Kart
-/// durumları yine transkript zamanı ve son kayıt türünden hesaplanır.
+/// Windows'ta süreç komut satırları Win32 API'leriyle okunur (bkz. `winproc`).
 #[cfg(windows)]
-fn external_processes(_ids: &HashSet<String>) -> HashMap<String, ExternalProcess> {
-    HashMap::new()
+fn external_processes(ids: &HashSet<String>) -> HashMap<String, ExternalProcess> {
+    let mut found: HashMap<String, ExternalProcess> = HashMap::new();
+    if ids.is_empty() {
+        return found;
+    }
+    // Dor'un kendisi ve başlattığı süreçler zaten uygulama içi kayıtta; kendi
+    // komut satırımız oturum kimliği taşımadığı için ayrıca elemeye gerek yok.
+    for line in crate::winproc::command_lines() {
+        // Hızlı ön eleme: kimliklerden birini içermeyen satırı bölmeye gerek yok.
+        if !ids.iter().any(|id| line.contains(id.as_str())) {
+            continue;
+        }
+        classify_process(&mut found, ids, &crate::winproc::split_args(&line));
+    }
+    found
+}
+
+/// Bir sürecin argümanlarında izlenen oturum kimliklerinden biri varsa
+/// süreci headless (`-p`) veya etkileşimli olarak kaydeder.
+fn classify_process(
+    found: &mut HashMap<String, ExternalProcess>,
+    ids: &HashSet<String>,
+    args: &[String],
+) {
+    let Some(id) = args.iter().find(|arg| ids.contains(arg.as_str())) else {
+        return;
+    };
+    // Headless (`-p`) süreç tur bitince çıkar; etkileşimli oturum ise
+    // kullanıcı kapatana kadar açık kalır.
+    let headless = args.iter().any(|arg| arg == "-p" || arg == "--print");
+    let state = found.entry(id.clone()).or_default();
+    if headless {
+        state.headless = true;
+    } else {
+        state.interactive = true;
+    }
 }
 
 /// Her oturum için transkript ve dış süreç özetini toplar. Arayüz bunu

@@ -10,6 +10,8 @@ mod store;
 mod update;
 mod updater;
 mod usage;
+#[cfg(windows)]
+mod winproc;
 
 use std::collections::HashMap;
 use std::process::{Child, ChildStdin};

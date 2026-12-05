@@ -308,9 +308,10 @@ satra indirilir, çıktısı 400 karakterle sınırlanır.
 
 Oturum durumu yalnızca uygulamanın gördüğü olaylardan değil, gerçek Claude
 oturumundan da okunur. `session_activity` komutu her kart için transkriptin son
-değişiklik zamanını, son kaydın türünü (`user` / `assistant`) ve (Linux'ta
-`/proc` üzerinden) o oturum kimliğiyle çalışan `claude` sürecini döndürür.
-Windows'ta dış süreç taraması yapılmaz; durum transkriptten hesaplanır. Arayüz bunu
+değişiklik zamanını, son kaydın türünü (`user` / `assistant`) ve o oturum
+kimliğiyle çalışan `claude` sürecini döndürür. Süreçler Linux'ta `/proc`
+üzerinden, Windows'ta Win32 API'leriyle (Toolhelp + `NtQueryInformationProcess`)
+taranır; tarama birkaç milisaniye sürer ve pencere açmaz. Arayüz bunu
 5 saniyede bir yoklar ve `reconcileStatus` ile kart durumunu düzeltir:
 
 - Uygulama içinde çalışan süreç varsa kart **ÇALIŞIYOR** olur.
